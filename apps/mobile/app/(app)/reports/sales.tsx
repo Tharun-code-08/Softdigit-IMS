@@ -11,6 +11,7 @@ import { ReportTiles } from '@/components/ReportTiles';
 import { Button, Muted, Screen, Subtitle } from '@/components/ui';
 import { useActionContext } from '@/hooks/use-actions';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { usePlanHas } from '@/hooks/use-plan';
 import { usePulled } from '@/hooks/use-pulled';
 import { useReportDays } from '@/hooks/use-report-days';
@@ -19,7 +20,7 @@ import { useShopScope } from '@/hooks/use-shop-scope';
 import { countText } from '@/lib/accounting-home';
 import { describeError } from '@/lib/errors';
 import { formatDate, formatMoney } from '@/lib/format';
-import { ordersText } from '@/lib/home/blocks';
+import { homePlan, ordersText } from '@/lib/home/blocks';
 import { reportKeys } from '@/lib/query-keys';
 import type { DaysKind } from '@/lib/report-days';
 import { shopsShown } from '@/lib/stock-reports';
@@ -42,14 +43,17 @@ export default function SalesReportScreen() {
 }
 
 function SalesReport() {
-  const { sees } = useActionContext();
+  const now = useActionContext();
+  const { sees } = now;
+  // As on Home.
+  const plan = homePlan({ ...now, modules: useMobileConfig({ passive: true }).data?.modules });
   const room = useAskAiRoom();
   const asked = useReportDays('today');
   const { days } = asked;
   // Who is bound to shops gets the sums of one at a time from the server: so the rows below are those of the same one.
   const { shops, figuresShopId: shopId } = useShopScope();
   const figures = useSalesFigures(shopId, days);
-  const hasDays = usePlanHas('enterprise_reports');
+  const hasDays = usePlanHas('enterprise_reports') && plan.sales;
   const rows = useDailySales(shopId, days, hasDays);
   const { pulled, pull } = usePulled(figures.refetch);
   const period = figures.refused ? null : figures.data?.period;
@@ -65,16 +69,15 @@ function SalesReport() {
           <NotUpToDate query={figures} />
           <ReportTiles
             tiles={[
-              { label: 'Sales', value: money(period.sales), caption: countText(period.bills, 'bill') },
-              { label: 'Returned', value: money(period.returned) },
-              ...(sees('purchase-orders') ? [{ label: 'Purchases', value: money(period.purchases), caption: ordersText(period) }] : []),
+              ...(plan.sales ? [{ label: 'Sales', value: money(period.sales), caption: countText(period.bills, 'bill') }, { label: 'Returned', value: money(period.returned) }] : []),
+              ...(plan.purchases ? [{ label: 'Purchases', value: money(period.purchases), caption: ordersText(period) }] : []),
             ]}
           />
           <Buttons>
             {sees('invoices') ? <Button label="See the bills" icon="receipt-outline" variant="secondary" size="sm" fullWidth={false} onPress={() => router.push(billsPage({ ...days, shopId }))} /> : null}
             {sees('purchase-orders') ? <Button label="See the purchase orders" icon="document-text-outline" variant="secondary" size="sm" fullWidth={false} onPress={() => router.push(`/purchase-orders${shopId ? `?shop=${shopId}` : ''}` as Href)} /> : null}
           </Buttons>
-          <Muted>Sales are all bills of these days but void ones, with tax. Purchases are the confirmed orders.</Muted>
+          <Muted>{[plan.sales ? 'Sales are all bills of these days but void ones, with tax.' : null, plan.purchases ? 'Purchases are the confirmed orders.' : null].filter(Boolean).join(' ')}</Muted>
         </>
       ) : figures.refused ? <Locked>{figures.refused}</Locked>
         : figures.isError ? <ErrorState message={`Could not load the sales. ${describeError(figures.error).message}`} onRetry={() => void figures.refetch()} />

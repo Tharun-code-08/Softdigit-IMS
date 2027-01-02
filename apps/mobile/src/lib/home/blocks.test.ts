@@ -137,6 +137,12 @@ describe('the stock', () => {
     expect(read('src/components/InvoiceList.tsx')).toContain('useListShop(true, askedShop)');
   });
 
+  it('opens the products without a number where there is no page for what is low: that list counts in another way', () => {
+    const [low] = stockRows(ALL, counts, { shopId: 's1', seesLowStock: false });
+    expect([low.title, low.figure, low.about, low.route]).toEqual(['Low stock', undefined, 'See which ones in Products', '/products?show=low_stock']);
+    expect(stockRows(ALL, { ...counts, lowStock: 0 }, { shopId: 's1', seesLowStock: false }).map(({ title }) => title)).not.toContain('Low stock');
+  });
+
   it('leaves out what is zero and what is on its way, and never shows a 0 for what could not be read', () => {
     expect(shown(ALL, { lowStock: 0, toReceive: undefined, drafts: null, openOrders: 0 })).toEqual([expect.objectContaining({ title: 'Draft receipts', about: 'How many could not be read' })]);
     expect(shown(ALL, { lowStock: null, toReceive: 0, drafts: 0, openOrders: 0 })[0]).not.toHaveProperty('figure');

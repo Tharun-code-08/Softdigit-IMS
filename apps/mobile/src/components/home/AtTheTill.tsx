@@ -38,7 +38,7 @@ export function AtTheTill({ shift, shopId, shopName, canSell }: { shift: Shift; 
         <Title>{[shift.posProfile?.name ?? 'Shop counter', shopName].filter(Boolean).join(' · ')}</Title>
         <Muted>{`Shift open since ${timeOn(today, shift.openedAt)} · ${countText(shift.salesCount, 'sale')}`}</Muted>
       </View>
-      {canSell ? <Button label="New sale" icon="storefront-outline" size="lg" onPress={() => router.push('/pos' as Href)} /> : null}
+      {canSell ? <Button label="New sale" icon="storefront-outline" size="lg" onPress={() => router.push((tillId ? `/pos?tillId=${tillId}` : '/pos') as Href)} /> : null}
       <View style={styles.buttons}>
         {canList ? <View style={styles.button}><Button label="Today’s sales" variant="secondary" size="sm" onPress={() => open('/pos/sales')} /></View> : null}
         <View style={styles.button}><Button label="Close shift" variant="secondary" size="sm" onPress={() => open('/pos/shift')} /></View>

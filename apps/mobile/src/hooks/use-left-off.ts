@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery } from '@tanstack/react-query';
 import { useMayOpen } from '@/hooks/use-apps';
 import { useInFront } from '@/hooks/use-in-front';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import type { JobApp } from '@/lib/apps/jobs';
 import { formOf, leftOffIn, shownLeftOff, type LeftOff, type Person } from '@/lib/home/left-off';
 import { leftOffKeys } from '@/lib/query-keys';
@@ -18,16 +19,19 @@ async function readLeftOff(person: Person): Promise<LeftOff[]> {
 export function useLeftOff(app: JobApp): LeftOff[] {
   const userId = useAuthStore((state) => state.user?.id);
   const companyId = useAuthStore((state) => state.user?.companyId);
+  // A session of an earlier version may not list the companies: not known is not one.
+  const isInOneCompany = useAuthStore((state) => state.user?.workspaces?.length === 1);
   const mayOpen = useMayOpen();
+  const isReadOnly = useReadOnlyPlan();
   const queryKey = leftOffKeys.of(userId, companyId);
   const { data } = useQuery({
     queryKey,
-    queryFn: () => readLeftOff({ id: userId, companyId }),
+    queryFn: () => readLeftOff({ id: userId, companyId, isInOneCompany }),
     enabled: !!userId,
     subscribed: useInFront(queryKey),
     staleTime: 0,
     // It is read from the phone, and never from the server.
     networkMode: 'always',
   });
-  return useMemo(() => shownLeftOff(data ?? [], app, mayOpen), [data, app, mayOpen]);
+  return useMemo(() => shownLeftOff(data ?? [], app, { mayOpen, isReadOnly }), [data, app, mayOpen, isReadOnly]);
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { HomeRows } from '@/components/home/HomeRows';
 import { Locked, NotUpToDate } from '@/components/kit/Parts';
@@ -13,20 +14,36 @@ import { colors, spacing } from '@/theme';
 const TODAY = 'Today';
 const LOADING = [0, 1, 2];
 
+type Summary = ReturnType<typeof useDashboard>;
+/** `shopName`: the one shop that the figures are of, while the lists show all of them. */
+type Props = { plan: HomePlan; summary: Summary; counts: StockCounts; shopId: string; shopName?: string; /** What stands between the two. */ children: ReactNode };
+
 /**
- * "Today" and "Stock" on the Home of Inventory, each row with the way to where the same number stands. `summary`: the one answer that has most of it, for somebody who may see reports. `shopName`: the
- * one shop that the figures are of, while the lists show all of them.
+ * "Today" and "Stock" on the Home of Inventory, each row with the way to where the same number stands. `summary`: the one answer that has most of it, for somebody who may see reports. Where it
+ * could not be read there are no rows of the stock.
  */
-export function Figures({ plan, summary, counts, shopId, shopName }: { plan: HomePlan; summary: ReturnType<typeof useDashboard>; counts: StockCounts; shopId: string; shopName?: string }) {
+export function Figures({ plan, summary, counts, shopId, shopName, children }: Props) {
+  const { sees } = useActionContext();
+  const rows = stockRows(plan, counts, { shopId, seesLowStock: sees('low-stock') });
+  return (
+    <>
+      {plan.summary ? <Today plan={plan} summary={summary} shopName={shopName} /> : null}
+      {children}
+      {plan.summary || rows.length === 0 ? null : <OfShop name={shopName} />}
+      <HomeRows title="Stock" rows={rows} />
+    </>
+  );
+}
+
+const OfShop = ({ name }: { name?: string }) => (name ? <Muted style={styles.part}>{`The figures are of ${name}.`}</Muted> : null);
+
+/** It also says what became of the whole answer. */
+function Today({ plan, summary, shopName }: Pick<Props, 'plan' | 'summary' | 'shopName'>) {
   const { sees } = useActionContext();
   const isOnline = useIsOnline();
   const { data, refused, isError, isFetching, isOfToday, refetch } = summary;
   const readAgain = () => void refetch();
-  if (plan.summary && refused) return <View style={styles.part}><Locked>{shopName ? `${shopName}: ${refused}` : refused}</Locked></View>;
-  const rows = stockRows(plan, counts, { shopId, seesLowStock: sees('low-stock') });
-  const stock = <HomeRows title="Stock" rows={rows} />;
-  const of = shopName ? <Muted style={styles.part}>{`The figures are of ${shopName}.`}</Muted> : null;
-  if (!plan.summary) return rows.length > 0 ? <>{of}{stock}</> : null;
+  if (refused) return <View style={styles.part}><Locked>{shopName ? `${shopName}: ${refused}` : refused}</Locked></View>;
   if (!data) return isError ? <StaleNotice message={isOnline ? 'Could not load the figures of today and of your stock.' : 'The figures of today and of your stock need a connection.'} onRetry={readAgain} /> : <Loading />;
 
   // An older server sends no figures of a day.
@@ -34,14 +51,13 @@ export function Figures({ plan, summary, counts, shopId, shopName }: { plan: Hom
   const today = data.period && isOfToday ? todayRows(plan, data.period, { currency: data.currency, route: sees('reports') ? '/reports/sales' : null }) : [];
   return (
     <>
-      {of}
+      <OfShop name={shopName} />
       <NotUpToDate query={summary} />
       {!hasToday ? null : isOfToday ? <HomeRows title={TODAY} rows={today} /> : (
         <ListGroup title={TODAY}>
           <Muted style={styles.words}>{isFetching ? 'Loading today’s figures…' : isOnline ? 'Today’s figures could not be loaded.' : 'Today’s figures need a connection.'}</Muted>
         </ListGroup>
       )}
-      {stock}
     </>
   );
 }

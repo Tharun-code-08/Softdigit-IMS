@@ -12,7 +12,7 @@ const MINUTE = 60_000;
 const draft = (minutesAgo: number, data: unknown = { shopId: 's1' }) => JSON.stringify({ v: 1, savedAt: NOW - minutesAgo * MINUTE, data });
 const keyOf = (form: string, person: { id: string; companyId?: string | null } = ME) => draftKey(form, person) ?? '';
 const found = (...entries: [string, string | null][]) => leftOffIn(entries, ME, NOW);
-const all = () => true;
+const all = { mayOpen: () => true, isReadOnly: false };
 
 describe('a form that was left half typed', () => {
   it('has the page that brings it back, also when it is about one record', () => {
@@ -30,6 +30,14 @@ describe('a form that was left half typed', () => {
     const others = [keyOf('goods-issue', { ...ME, id: 'u2' }), keyOf('goods-issue', { ...ME, companyId: 'c2' }), keyOf('goods-issue', { id: 'u1', companyId: null }), 'save-once:c1:u1:goods-issue', 'working-shop:c1:u1', 'form-draft:c1:u1'];
     expect(others.map((key) => formOf(key, ME))).toEqual(others.map(() => null));
     expect([formOf(keyOf('goods-issue'), ME), formOf(keyOf('goods-issue'), null), formOf(keyOf('stock-count:c-9'), ME)]).toEqual(['goods-issue', null, 'stock-count:c-9']);
+  });
+
+  it('is also what an earlier version kept without the company, for somebody who has only this one', () => {
+    const entries: [string, string | null][] = [['form-draft:goods-issue:u1', draft(1)], ['form-draft:credit-note:inv-1:u1', draft(2)], ['form-draft:goods-receipt:u1', draft(3)], [keyOf('goods-receipt'), draft(9)], ['form-draft:c2:damage-new:u1', draft(1)], ['form-draft:product-new:u2', draft(1)]];
+    const of = (isInOneCompany: boolean) => leftOffIn(entries, { ...ME, isInOneCompany }, NOW).map(({ route, savedAt }) => [route, (NOW - savedAt) / MINUTE]);
+    // The form opens with the one of the company where there are two.
+    expect(of(true)).toEqual([['/goods-issues/new', 1], ['/credit-notes/new?invoiceId=inv-1', 2], ['/goods-receipts/new', 9]]);
+    expect(of(false)).toEqual([['/goods-receipts/new', 9]]);
   });
 
   it('is gone after a week, as the form would not bring it back either, and when it cannot be read', () => {
@@ -58,7 +66,11 @@ describe('what a Home shows of them', () => {
   });
 
   it('is what opens for this person', () => {
-    expect(forms(shownLeftOff(many, 'inventory', (link, rights) => link === 'products' && rights.includes('product:write')))).toEqual(['product-new']);
+    expect(forms(shownLeftOff(many, 'inventory', { ...all, mayOpen: (link, rights) => link === 'products' && rights.includes('product:write') }))).toEqual(['product-new']);
+  });
+
+  it('is nothing once the plan has ended, as no form could save it', () => {
+    expect(shownLeftOff(many, 'inventory', { ...all, isReadOnly: true })).toEqual([]);
   });
 
   it('names a link and a page that are there', () => {

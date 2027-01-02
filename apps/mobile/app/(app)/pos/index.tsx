@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { confirmAction } from '@/components/ConfirmSheet';
@@ -59,7 +59,9 @@ export default function TillScreen() {
   const online = useIsOnline();
   const guestHouse = isGuestHouse(useMobileConfig().data);
   const { shops, shopId: workingShop } = useShopScope();
-  const [draft, setDraft] = useState<TillDraft>(() => freshSale(workingShop));
+  // Home names the till of the open shift. A cart that was kept stays with its own.
+  const { tillId: shiftTill } = useLocalSearchParams<{ tillId?: string }>();
+  const [draft, setDraft] = useState<TillDraft>(() => freshSale(workingShop, shiftTill));
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [pickCustomer, setPickCustomer] = useState(false);

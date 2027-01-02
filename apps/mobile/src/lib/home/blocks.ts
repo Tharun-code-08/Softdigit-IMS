@@ -123,12 +123,15 @@ export function stockRows(plan: HomePlan, counts: StockCounts, { shopId, seesLow
     return [{ ...made, ...(count === null ? { about: NOT_READ } : { figure: String(count), about }) }];
   };
   return [
-    ...row(plan.lowStock !== null, counts.lowStock, { id: 'low-stock', icon: 'alert-circle-outline', tone: 'danger', title: 'Low stock', route: seesLowStock ? lowStockPage(shopId) : '/products?show=low_stock' }, counts.lowStockAbout),
+    ...row(plan.lowStock !== null, counts.lowStock, { id: 'low-stock', icon: 'alert-circle-outline', tone: 'danger', title: 'Low stock', route: seesLowStock ? lowStockPage(shopId) : '/products?show=low_stock' }, counts.lowStockAbout).map(
+      // The list of the products counts in another way, so there the number would not be that of the list.
+      (low) => (seesLowStock || low.figure === undefined ? low : { ...low, figure: undefined, about: 'See which ones in Products' }),
+    ),
     ...row(plan.toReceive !== null, counts.toReceive, { id: 'to-receive', icon: 'document-text-outline', tone: 'warning', title: 'Orders to receive', route: ordersToReceivePage(shopId) }, 'Something is still to come'),
     ...(plan.drafts === 'none'
       ? [{ id: 'drafts', icon: 'enter-outline', tone: 'info', title: 'Draft receipts', about: 'See whether one waits to be posted', route: '/goods-receipts?status=DRAFT' } as const]
       : row(plan.drafts !== null, counts.drafts, { id: 'drafts', icon: 'enter-outline', tone: 'info', title: 'Draft receipts', route: `/goods-receipts?status=DRAFT${ofShop}` }, 'Not posted, so not in stock yet')),
-    ...row(plan.openOrders !== null, counts.openOrders, { id: 'open-orders', icon: 'cart-outline', tone: 'primary', title: 'Open sales orders', route: `/sales-orders?status=CONFIRMED${ofShop}` }, 'Confirmed, and not shipped yet'),
+    ...row(plan.openOrders !== null, counts.openOrders, { id: 'open-orders', icon: 'cart-outline', tone: 'primary', title: 'Open sales orders', route: `/sales-orders?status=CONFIRMED${ofShop}` }, 'Something is still to ship'),
   ];
 }
 

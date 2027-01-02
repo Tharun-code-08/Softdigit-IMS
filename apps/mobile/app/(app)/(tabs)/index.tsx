@@ -71,9 +71,10 @@ export default function HomeScreen() {
         <HomeSearch app="inventory" />
         {shift ? <AtTheTill shift={shift} shopId={shopId} shopName={shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined} canSell={!readOnly} /> : null}
         <JobButtons jobs={jobs} />
-        <WaitingForYou seesHr={seesHr} others={isNew || summary.isError ? 'unknown' : stockWaits(plan, counts)} />
-        {/* The bar on top says "All shops" then, and the figures are those of one. */}
-        <Figures plan={plan} summary={summary} counts={counts} shopId={figuresShopId} shopName={across ? shops.find(({ id }) => id === figuresShopId)?.shopName : undefined} />
+        {/* The sales of today come first: they are to be seen without scrolling. The bar on top says "All shops" then, and the figures are those of one. */}
+        <Figures plan={plan} summary={summary} counts={counts} shopId={figuresShopId} shopName={across ? shops.find(({ id }) => id === figuresShopId)?.shopName : undefined}>
+          <WaitingForYou seesHr={seesHr} others={isNew || summary.isError ? 'unknown' : stockWaits(plan, counts)} />
+        </Figures>
         <LeftOff app="inventory" />
         {isNew ? (
           <ListGroup title="Get started">

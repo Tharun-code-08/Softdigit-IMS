@@ -3,7 +3,7 @@
  * that its page belongs to. Pure, tested in left-off.test.ts, which also looks through the source for a form that is missing here.
  */
 import type { JobApp } from '@/lib/apps/jobs';
-import { DRAFT_MAX_AGE_MS } from '@/lib/form-draft';
+import { DRAFT_MAX_AGE_MS, draftKey } from '@/lib/form-draft';
 import { ID } from '@/lib/kit/address';
 import { cartExpired } from '@/lib/pos/till';
 
@@ -31,10 +31,12 @@ export const LEFT_OFF: Readonly<Record<string, Form>> = {
   'goods-receipt:order:': form('Goods receipt for an order', INVENTORY, 'goods-receipts', ['goods_receipt:create'], '/goods-receipts/new?poId='),
   'goods-receipt-edit:': form('Change of a goods receipt', INVENTORY, 'goods-receipts', ['goods_receipt:create'], '/goods-receipts/edit?id='),
   'goods-issue': form('Goods issue', INVENTORY, 'goods-issues', ['goods_issue:create'], '/goods-issues/new'),
+  'goods-issue-edit:': form('Change of a goods issue', INVENTORY, 'goods-issues', ['goods_issue:create'], '/goods-issues/edit?id='),
   'stock-transfer-new': form('Stock transfer', INVENTORY, 'stock-transfers', ['stock_transfer:create'], '/stock-transfers/new'),
   'stock-count-new': form('New stock count', INVENTORY, 'stock-count', ['shop:write', 'stock_count:write'], '/stock-count/new'),
   'stock-count:': form('Stock count', INVENTORY, 'stock-count', ['shop:write', 'stock_count:write'], '/stock-count/'),
   'damage-new': form('Damage report', INVENTORY, 'damaged-stock', ['damage:create'], '/damaged-stock/new'),
+  'damage-edit:': form('Change of a damage report', INVENTORY, 'damaged-stock', ['damage:create'], '/damaged-stock/edit?id='),
   'product-new': form('New product', INVENTORY, 'products', ['product:write'], '/products/new'),
   'product-edit:': form('Change of a product', INVENTORY, 'products', ['product:write'], '/products/edit?id='),
   'purchase-order-new': form('Purchase order', INVENTORY, 'purchase-orders', ['purchase_order:create'], '/purchase-orders/new'),
@@ -74,6 +76,7 @@ export const NOT_OFFERED: Readonly<Record<string, string>> = {
   'person-edit:': 'A window of the page of a person',
   'person-shops:': 'A window of the page of a person',
   'chat-name:': 'A window of the list of the chats',
+  'barcode-product:': 'A window over what was scanned',
   'category-quick': 'A window of another form',
   'customer-quick': 'A window of another form',
   'supplier-quick': 'A window of another form',
@@ -87,12 +90,18 @@ const nameIn = (table: Readonly<Record<string, unknown>>, name: string): string 
   return Object.keys(table).filter((known) => known.endsWith(':') && name.startsWith(known)).sort((one, other) => other.length - one.length)[0];
 };
 
-export type Person = { id?: string; companyId?: string | null } | null | undefined;
-/** What the phone keeps, by its key: `form-draft:<company>:<form>:<person>` (`draftKey`). Null for everything else, for another person and for another company. */
+/** `isInOneCompany`: this one is the only company they work in. */
+export type Person = { id?: string; companyId?: string | null; isInOneCompany?: boolean } | null | undefined;
+/**
+ * What the phone keeps, by its key: `form-draft:<company>:<form>:<person>` (`draftKey`). Null for everything else, for another person and for another company. An earlier version
+ * of the app named no company: what it has kept is theirs here when there is only one (`takesEarlierDraft`), and moves as its form opens.
+ */
 export function formOf(key: string, person: Person): string | null {
   if (!person?.id) return null;
-  const [before, after] = [`form-draft:${person.companyId ?? 'none'}:`, `:${person.id}`];
-  return key.startsWith(before) && key.endsWith(after) && key.length > before.length + after.length ? key.slice(before.length, -after.length) : null;
+  const after = `:${person.id}`;
+  const nameAfter = (before: string) => (key.startsWith(before) && key.endsWith(after) && key.length > before.length + after.length ? key.slice(before.length, -after.length) : null);
+  const name = nameAfter(`form-draft:${person.companyId ?? 'none'}:`);
+  return name === null && person.companyId && person.isInOneCompany ? nameAfter('form-draft:') : name;
 }
 
 /** What was kept: when it was written last, and the till its own day beside it. Null for what cannot be read, and for what is too old to be brought back. */
@@ -111,9 +120,13 @@ export type LeftOff = { key: string; form: string; label: string; savedAt: numbe
 
 /** All of them, the newest first. */
 export function leftOffIn(entries: readonly (readonly [string, string | null])[], person: Person, now: number): LeftOff[] {
+  const keys = new Set(entries.map(([key]) => key));
   return entries
     .flatMap(([key, raw]): LeftOff[] => {
       const name = formOf(key, person);
+      // The form opens with the newer one of the two.
+      const newer = name === null ? null : draftKey(name, person);
+      if (newer !== null && newer !== key && keys.has(newer)) return [];
       const known = name === null || nameIn(NOT_OFFERED, name) !== undefined ? undefined : nameIn(LEFT_OFF, name);
       const savedAt = known === undefined ? null : keptAt(raw, now);
       if (name === null || known === undefined || savedAt === null) return [];
@@ -127,6 +140,9 @@ export function leftOffIn(entries: readonly (readonly [string, string | null])[]
 
 /** So many stand on a Home. */
 export const MOST_LEFT_OFF = 3;
-/** Those of one app whose page opens for this person. `mayOpen`: the rule of lib/apps/resolve for the link, with any one of these rights. */
-export const shownLeftOff = (all: readonly LeftOff[], app: JobApp, mayOpen: (link: string, rights: readonly string[]) => boolean): LeftOff[] =>
-  all.filter(({ form: name }) => LEFT_OFF[name].apps.includes(app) && mayOpen(LEFT_OFF[name].link, LEFT_OFF[name].rights)).slice(0, MOST_LEFT_OFF);
+/**
+ * Those of one app whose page opens for this person. `mayOpen`: the rule of lib/apps/resolve for the link, with any one of these rights. `isReadOnly`: the plan has ended, and the
+ * forms would only say so. They stay on the phone.
+ */
+export const shownLeftOff = (all: readonly LeftOff[], app: JobApp, { mayOpen, isReadOnly }: { mayOpen: (link: string, rights: readonly string[]) => boolean; isReadOnly: boolean }): LeftOff[] =>
+  (isReadOnly ? [] : all).filter(({ form: name }) => LEFT_OFF[name].apps.includes(app) && mayOpen(LEFT_OFF[name].link, LEFT_OFF[name].rights)).slice(0, MOST_LEFT_OFF);

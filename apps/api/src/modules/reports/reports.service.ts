@@ -2178,8 +2178,8 @@ COALESCE(
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
     const sortBy = filters.sort_by ?? 'urgency';
 
-    // Demand rates are per day of the selected range, not a fixed 30 days.
-    const periodDays = Math.max(1, Math.ceil((dateTo.getTime() - dateFrom.getTime()) / (24 * 60 * 60 * 1000)));
+    // Demand rates are per day of the selected range, not a fixed 30 days. Goods move on whole days, and the first and the last day both count.
+    const periodDays = Math.floor(dateTo.getTime() / DAY_MS) - Math.floor(dateFrom.getTime() / DAY_MS) + 1;
     const reorderSql = Prisma.sql`
         WITH sales_data AS (
           SELECT
