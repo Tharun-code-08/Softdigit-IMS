@@ -66,6 +66,7 @@ export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((patter
 /** The assistant's own words for "it did not work". A model that reads them in the chat repeats them instead of doing the work. */
 const FAILED_REPLY = [
   /^I have not made or changed a draft yet\b/i,
+  /^The draft is as it was: I have not changed it\b/i,
   /^I haven[’']t made a draft, so there is nothing to approve\b/i,
   /^I could not look that up just now\b/i,
   /^Your previous question is still being answered\b/i,
@@ -139,15 +140,6 @@ export function statedFigures(reply: string): string[] {
   return [...new Set(found.filter((n) => n.replace('.', '').length >= 3))];
 }
 
-/**
- * Whether the reply states figures that appear nowhere in what the model was given (the question, the chat so far, the
- * summary and waiting draft in its prompt) and no tool ran to fetch them: the figures were made up. Said of a turn with no
- * tool call at all; a photo's reading comes with the turn, so a turn with attachments is not asked.
- */
-export function statesFiguresWithoutLookup(reply: string, given: string): boolean {
-  return ungroundedFigures(reply, given).length > 0 || ungroundedNumbers(reply, given).length >= 3;
-}
-
 const appearsIn = (known: string, figure: string) => new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}(?![\\d])`).test(known);
 const knownDigits = (given: string) => asciiDigits(given).replace(/,/g, '');
 
@@ -187,15 +179,32 @@ const SCRIPTS = [/\p{Script=Devanagari}/gu, /\p{Script=Tamil}/gu];
 const WANTS_ENGLISH = /english|अंग्रे|इंग्लि|ஆங்கில|இங்(?:கி)?லி|இங்(?:கி)?லீ/iu;
 const lettersOf = (text: string, script: RegExp) => (text.match(script) ?? []).filter((c) => /\p{L}/u.test(c)).length;
 
+/** The values of a tool's answer, without the names of its fields: what a reply may repeat in English letters. */
+export const valuesIn = (content: string): string => content.replace(/"[^"]*"\s*:/g, ' ');
+
+/** English that a reply is made of, and that is no name, no unit and no button. */
+const ENGLISH_WORDS = new Set(
+  ('left minimum maximum in is are was were the and of for to from you your we our have has had no not nothing today yesterday tomorrow sales sold order orders ordered total owes owe owed due overdue need needs needed ' +
+    'low only more most with by on at it this that these there here paid unpaid should can will month week year available remaining each all yes').split(' '),
+);
+/** How many such words a text holds besides those of `names`. */
+function englishWords(text: string, names: string): number {
+  const named = new Set(names.toLowerCase().match(/[a-z]+/g) ?? []);
+  return (text.toLowerCase().match(/(?<![\p{L}\p{M}])[a-z]+(?![\p{L}\p{M}])/gu) ?? []).filter((word) => ENGLISH_WORDS.has(word) && !named.has(word)).length;
+}
+
 /**
- * Whether the person wrote in Devanagari or Tamil script and the reply is not in it. Names, codes and numbers in English letters are
- * normal in such a reply, so only the letters of the person's own script are counted, and a short reply may have none.
+ * Whether the person wrote in Devanagari or Tamil script and the reply is not in it. Names, codes, units and numbers in English letters are
+ * normal in such a reply, so a long one is told by how little of the person's script it has, and a short one by English words beside the
+ * `names` it was given ("40 left, minimum 50" is English, "Basmati Rice: 40 bag" is in no language).
  */
-export function missedScript(wrote: string, reply: string): boolean {
+export function missedScript(wrote: string, reply: string, names = ''): boolean {
   const letters = wrote.match(/\p{L}/gu)?.length ?? 0;
   const own = SCRIPTS.find((script) => lettersOf(wrote, script) >= 4 && lettersOf(wrote, script) * 2 > letters);
   if (!own || WANTS_ENGLISH.test(wrote)) return false;
-  return (reply.match(/\p{L}[\p{L}\p{M}]*/gu)?.length ?? 0) >= 12 && lettersOf(reply, own) < 8;
+  const inOwn = lettersOf(reply, own);
+  if (inOwn === 0 && englishWords(reply, names) >= 2) return true;
+  return (reply.match(/\p{L}[\p{L}\p{M}]*/gu)?.length ?? 0) >= 12 && inOwn < 8;
 }
 
 /** Any sign in the text that the person meant one: "1", "one", "ek", "a pen", "oru", "एक". */

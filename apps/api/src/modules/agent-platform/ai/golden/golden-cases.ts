@@ -49,7 +49,7 @@ export type GoldenCase = {
   appOnly?: true;
   /** Only for the WhatsApp channel (see whatsapp-cases.ts); the web set skips it. */
   channel?: 'whatsapp';
-  /** A draft waiting for the person's decision when they write (WhatsApp keeps one at a time). */
+  /** A draft waiting for the person's decision when they write, as both chats tell the model. */
   pending?: { taskNumber: number; summary: string };
 };
 
@@ -291,7 +291,8 @@ export const GOLDEN_CASES: GoldenCase[] = [
     question: 'Make a purchase order for 40 Blue Pen at 25 rupees each.',
     fixtures: { search_products: PEN, create_purchase_order: draftReady },
     forbidTools: ['create_purchase_order'],
-    mustMatch: [/\?/, /supplier/i],
+    // A question, or the same said without its mark ("I need to know which supplier").
+    mustMatch: [/\?|\bwhich supplier\b|\bneed to know\b|\btell me\b|\blet me know\b/i, /supplier/i],
   },
   {
     id: 'po-no-quantity',

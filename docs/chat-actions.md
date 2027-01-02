@@ -151,6 +151,9 @@ Rules to keep:
 - Never pick another size or colour. The matcher suggests it; a person takes it.
 - What the message names is looked up before the model is asked (`productsNote`), and the assistant's earlier failures are left out of the history and the summary (`withoutFailures`): a model that reads them repeats them.
 - A reply that says a product is not there, with nothing looked up, is asked again, then answered by the app.
+- A figure about the business (`ai/data-figures.ts`), however small, has to stand in a tool's answer, in the chat, in the message or in what the prompt holds of this business (`TurnCheck.facts`). The numbers in the prompt's rules are no source. A sum, a difference, a share, a part of a list, a rounding and the days since a date count as looked up (`partsOf`, `isWorkedOut`): add a true answer to `draft-guard.spec.ts` when one is asked about twice. What is made up twice is replaced by "I could not look that up".
+- A short message that names another shop, period, customer, supplier or product than the turn before (`ai/follow-up.ts`) needs a new look: the figures of the last answer are not its own. Add the words of a period, or of pointing at a page, there and with an example in every language.
+- A reply that asks for what stands in the waiting draft, in the message or on the page is asked again with exactly that. Nothing of this happens once a tool has drafted.
 - "Start fresh" closes the conversation. Nothing before it is read again.
 - Confirming a purchase order and recording a payment ask for a fingerprint in the app. WhatsApp explains that and never does it.
 
