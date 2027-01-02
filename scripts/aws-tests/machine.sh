@@ -232,7 +232,8 @@ pids+=($!)
 job accounting "$CODE" /jobs/accounting.env 'npm run test:e2e --workspace api -- --runInBand --testPathPatterns tenant-usage && npm run test:e2e:usage --workspace api' &
 pids+=($!)
 job shellcheck "$CODE" /jobs/none.env "find scripts -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning &&
-{ [ ! -f scripts/aws-tests/cost.test.mjs ] || node --test scripts/aws-tests/cost.test.mjs; }" &
+{ [ ! -f scripts/aws-tests/cost.test.mjs ] || node --test scripts/aws-tests/cost.test.mjs; } &&
+{ [ ! -f scripts/practice-server/ai-door.test.mjs ] || node --test scripts/practice-server/ai-door.test.mjs; }" &
 pids+=($!)
 job lint "$CODE" /jobs/none.env 'npm run lint' &
 pids+=($!)

@@ -105,10 +105,56 @@ APP_DEBUG=false
 APP_COMMIT_SHA=$SHA
 SUPPORT_AI_MONTHLY_CAP_CENTS=0
 AI_ANSWER_EMBEDDINGS=false
+AI_PROVIDER=openai
+AI_BASE_URL=http://127.0.0.1:3901/openai/v1
+AI_API_KEY=local
+AI_MODEL=deepseek.v3.2
+AI_MODEL_PRICES='{"deepseek.v3.2":{"input":620000,"output":1850000}}'
+AI_VISION_PROVIDER=kimi
+AI_VISION_MODEL=in.moonshotai.kimi-k3.1
+BEDROCK_REGION=$REGION
+AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://127.0.0.1:3902
+AWS_ACCESS_KEY_ID=local
+AWS_SECRET_ACCESS_KEY=local
 ENV
     chown root:practice "$ETC/api.env"
     chmod 640 "$ETC/api.env"
   )
+}
+
+# The one way out: questions to two AI models (ai-door.mjs). It runs as a user of its own, and the API stays shut in.
+open_ai_door() {
+  cat >/etc/systemd/system/softdigit-ai-door.service <<UNIT
+[Unit]
+Description=SoftdigitIMS practice AI door
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ProtectHome=yes
+ExecStart=/usr/bin/node $BASE/door/ai-door.mjs
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/softdigit-practice/ai-door.log
+StandardError=append:/var/log/softdigit-practice/ai-door.log
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable softdigit-ai-door
+  systemctl restart softdigit-ai-door
+}
+
+# What all AI of this server may cost in a month of India, in US cents. Past it every question is refused until the next one.
+AI_MONTH_CENTS=1000
+limit_ai() {
+  dc exec -T postgres psql -U retail -d retail_ims -q -v ON_ERROR_STOP=1 -v cents="$AI_MONTH_CENTS" <<'SQL'
+INSERT INTO system_settings (id, key, value, updated_at)
+VALUES (gen_random_uuid(), 'platform.ai_controls', jsonb_build_object('globalBudgetCents', :cents), now())
+ON CONFLICT (key) DO UPDATE SET value = system_settings.value::jsonb || excluded.value::jsonb, updated_at = now();
+SQL
 }
 
 # The web front serves only requests that carry our own web address's header.
@@ -174,6 +220,12 @@ for name in seed seed-hr seed-pay seed-fields; do
   aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/$name.mjs" "$BASE/$name.mjs"
   chown practice:practice "$BASE/$name.mjs"
 done
+mkdir -p "$BASE/door"
+for name in ai-door pass; do
+  aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/$name.mjs" "$BASE/door/$name.mjs"
+  chmod 644 "$BASE/door/$name.mjs"
+done
+chmod 755 "$BASE/door"
 
 if [ "$MODE" = seed ]; then
   # Once it is there, never again: db:seed would set the owner's password back.
@@ -302,6 +354,9 @@ SQL
   cd "$REL"
   as_app bash scripts/migrate-deploy.sh
 )
+# Before the start: no question is answered without the limit.
+limit_ai
+open_ai_door
 ln -sfn "$REL" "$BASE/current"
 
 say start
