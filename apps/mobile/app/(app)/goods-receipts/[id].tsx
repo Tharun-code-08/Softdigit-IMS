@@ -45,6 +45,7 @@ export default function GoodsReceiptScreen() {
     if (action === 'make-bill') return router.push(`/supplier-bills/from-receipt?grId=${receipt.id}` as Href);
     if (action === 'return-to-supplier') return router.push(`/supplier-returns/new?grId=${receipt.id}` as Href);
     if (action === 'change') return router.push(`/goods-receipts/edit?id=${receipt.id}` as Href);
+    if (action === 'print-labels') return router.push(`/barcode-print?grId=${receipt.id}` as Href);
     if (!rules) return;
     if (action === 'delete') return void (await step.take(receipt, { id: action, rules, send: (headers) => deleteGoodsReceipt(receipt.id, headers), onDone: leave }));
     const end = await step.take(receipt, { id: action, rules, send: (headers) => postGoodsReceipt(receipt.id, headers) });

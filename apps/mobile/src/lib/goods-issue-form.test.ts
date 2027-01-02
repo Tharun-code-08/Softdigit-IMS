@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CompanyField } from '@/lib/company-fields';
 import {
-  buildBatchRemark, buildGiRemarks, buildUsageReason, emptyIssue, giFormFromPayload, goodsIssueBody, goodsIssueProblems, hasOrderLines, isEmptyIssue, issuedLines, issueLinesAsKnown, linesFromSalesOrder, manualLine, placeOfIssued, restoredIssue,
-  sameIssueLines, stockWarning, withIssueType, withIssuingShop, withOrderLines, withSalesOrder, type GiFormValues, type GiLineDraft,
+  buildBatchRemark, buildGiRemarks, buildUsageReason, emptyIssue, giFormFromPayload, goodsIssueBody, goodsIssueProblems, hasOrderLines, isEmptyIssue, issuedLines, issuedQuantity, issueLinesAsKnown, linesFromSalesOrder, manualLine, placeOfIssued, restoredIssue,
+  sameIssueLines, stockWarning, withIssued, withIssueType, withIssuingShop, withOrderLines, withSalesOrder, type GiFormValues, type GiLineDraft,
 } from './goods-issue-form';
 
 const line = (over: Partial<GiLineDraft> = {}): GiLineDraft => ({ productId: 'p1', label: 'RICE1 — Basmati', soQty: 0, batch: '', issueQty: '2', uom: 'KG', ...over });
@@ -61,9 +61,9 @@ describe('the sales order fills the lines', () => {
   });
 });
 
-describe('what must be fixed before saving, in the web’s words', () => {
-  it('needs a plant, a date that is not in the future, and a reason for Others', () => {
-    expect(problems({ shopId: '', giDate: '2026-12-19' })).toEqual({ shopId: 'Select a plant before saving', giDate: 'Issue date cannot be in the future' });
+describe('what must be fixed before saving', () => {
+  it('needs a shop, a date that is not in the future, and a reason for Others', () => {
+    expect(problems({ shopId: '', giDate: '2026-12-19' })).toEqual({ shopId: 'Choose the shop that the goods leave', giDate: 'Issue date cannot be in the future' });
     expect(problems({ giDate: '' })).toEqual({ giDate: 'Choose a date' });
     expect(problems({ issueType: 'Others', otherReason: '  ' })).toEqual({ otherReason: 'Enter the other reason for this issue' });
     expect(problems({ issueType: 'Usage' })).toEqual({ otherReason: 'Enter the usage reason for this issue' });
@@ -152,8 +152,40 @@ describe('the form of an issue', () => {
   });
 });
 
+describe('a line in grams of what is kept in kilograms', () => {
+  const grams = (issueQty: string, over: Partial<GiLineDraft> = {}) => line({ issueQty, unit: 'G', ...over });
+
+  it('leaves the stock in kilograms: 400 g of sugar are 0.4 KG', () => {
+    expect(issuedQuantity(grams('400'))).toBe(0.4);
+    expect(goodsIssueBody(values({ lines: [grams('400'), grams('1,5', { productId: 'p2', uom: 'KG', unit: 'KG' })] }), []).items).toEqual([{ productId: 'p1', quantity: 0.4, uom: 'KG' }, { productId: 'p2', quantity: 1.5, uom: 'KG' }]);
+    expect(issuedQuantity(line({ issueQty: '400' }))).toBe(400);
+  });
+
+  it('is measured against the stock in kilograms', () => {
+    expect(stockWarning(values({ lines: [grams('10000')] }), stock)).toBeNull();
+    expect(stockWarning(values({ lines: [grams('10001')] }), stock)).toBe('This phone shows 10 of RICE1 here: less than you are issuing.');
+  });
+
+  it('gets a scan in grams too, as what is scanned counts in kilograms', () => {
+    const rice = { id: 'p1', productCode: 'RICE1', description: 'Basmati', uom: 'KG' };
+    expect(withIssued([grams('400')], rice, 1, false)[0]!.issueQty).toBe('1400');
+    expect(withIssued([line({ issueQty: '0.4' })], rice, 1, false)[0]!.issueQty).toBe('1.4');
+    expect(withIssued([], rice, 12, false)).toMatchObject([{ productId: 'p1', label: 'RICE1 — Basmati', issueQty: '12', uom: 'KG' }]);
+  });
+
+  it('is refused here where nothing would leave, or the unit does not measure the product', () => {
+    expect(problems({ lines: [grams('0.04')] })).toEqual({ 'lines.0.quantity': 'That is too little: the stock is counted in KG, with four decimals' });
+    expect(problems({ lines: [grams('400', { uom: 'PCS' })] })).toEqual({ 'lines.0.quantity': 'Enter the quantity in PCS' });
+  });
+
+  it('is another line than the same number of kilograms, and comes back from a draft', () => {
+    expect([sameIssueLines([grams('2')], [line()]), sameIssueLines([grams('2')], [grams('2')])]).toEqual([false, true]);
+    expect(restoredIssue({ lines: [grams('400')] }, emptyIssue('s1', TODAY, 'Usage')).lines[0]).toMatchObject({ issueQty: '400', unit: 'G', uom: 'KG' });
+  });
+});
+
 describe('the issue sent to the server', () => {
-  it('sends the type, date, plant and the lines with a quantity', () => {
+  it('sends the type, date, shop and the lines with a quantity', () => {
     const body = goodsIssueBody(values({ lines: [line(), line({ productId: 'p2', issueQty: '0' })] }), []);
     expect(body).toEqual({ giDate: '2026-12-18', shopId: 's1', issueType: 'Production', items: [{ productId: 'p1', quantity: 2, uom: 'KG' }] });
   });

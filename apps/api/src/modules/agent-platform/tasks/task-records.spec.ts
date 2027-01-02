@@ -23,6 +23,7 @@ const DRAFTS: Array<[string, Record<string, unknown>, Record<string, unknown>]> 
   ['partner.update_customer', {}, { 'partner.update_customer': { id: 'c', customerCode: 'CUS-1' } }],
   ['payments.record_customer_payment', { invoiceId: 'inv' }, { 'payments.record_customer_payment': { id: 'pay', invoice: { invoiceNumber: 'INV-1' } } }],
   ['payments.record_supplier_payment', { supplierBillId: 'bill' }, { 'payments.record_supplier_payment': { id: 'pay', supplierBill: { billNumber: 'SB-1' } } }],
+  ['collections.payment_request', { invoiceId: 'inv' }, { 'collections.payment_request': { id: 'request', invoiceNumber: 'INV-1', status: 'OPEN' } }],
   ['reading.po', {}, { 'reading.create_po': { id: 'po', poNumber: 'PO-1' } }],
   ['reading.gr', {}, { 'reading.create_gr': { id: 'gr', grNumber: 'GR-1', status: 'DRAFT' } }],
   ['reading.add_products', {}, {}],
@@ -61,6 +62,7 @@ describe('the record a finished draft opens', () => {
       return recordOfTask(type, payload, results);
     };
     expect(of('payments.record_customer_payment')).toEqual({ kind: 'invoice', id: 'inv', number: 'INV-1', nextStep: null });
+    expect(of('collections.payment_request')).toEqual({ kind: 'invoice', id: 'inv', number: 'INV-1', nextStep: null });
     expect(of('payments.record_supplier_payment')).toEqual({ kind: 'supplier-bill', id: 'bill', number: 'SB-1', nextStep: null });
     expect(of('reading.stocktake')).toEqual({ kind: 'stock-count', id: 'count', number: 'CNT-1', nextStep: null });
     expect(of('reading.supplier_bill')).toEqual({ kind: 'supplier-bill', id: 'bill', number: 'SB-1', nextStep: null });

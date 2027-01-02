@@ -1,6 +1,7 @@
 import { isSameText } from '@/lib/as-sent';
 import type { OwnAnswers } from '@/lib/company-fields';
 import type { FieldErrors } from '@/lib/errors';
+import { cleanGstin, GSTIN, gstinProblem } from '@/lib/gstin';
 import type { SameRules } from '@/lib/kit/form-values';
 import { sameAnswers } from '@/lib/kit/own-answers';
 
@@ -22,7 +23,6 @@ export type CustomerForm = {
 
 export const EMPTY_CUSTOMER: CustomerForm = { customerName: '', phone: '', email: '', taxId: '', pan: '', street: '', city: '', state: '', postalCode: '' };
 
-export const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -32,8 +32,8 @@ export function customerBody(form: CustomerForm, editing: boolean): { body: Reco
   if (name.length < 2) return { body: null, problem: 'Enter the customer’s name.' };
   const email = form.email.trim();
   if (email && !EMAIL.test(email)) return { body: null, problem: 'Check the email address.' };
-  const taxId = form.taxId.trim().toUpperCase();
-  if (taxId && !GSTIN.test(taxId)) return { body: null, problem: 'A GSTIN has 15 characters, like 29ABCDE1234F1Z5.' };
+  const taxId = cleanGstin(form.taxId);
+  if (taxId && !GSTIN.test(taxId)) return { body: null, problem: 'A GSTIN has 15 characters, like 29ABCDE1234F1ZW.' };
   const pan = form.pan.trim().toUpperCase();
   if (pan && !PAN.test(pan)) return { body: null, problem: 'A PAN has 10 characters, like ABCDE1234F.' };
   const body: Record<string, string | null> = { customerName: name };
@@ -68,15 +68,15 @@ export const customerEntry = (customer: Saved & { isActive: boolean }, own: OwnA
   own,
 });
 
-/** What is wrong, all of it at once, by the fields of the form. `isNew`: it needs a shop. */
-export function customerProblems({ customerName, email, taxId, pan, shopId }: CustomerEntry, { isNew }: { isNew: boolean }): FieldErrors {
-  const gstin = taxId.trim().toUpperCase();
+/** What is wrong, all of it at once, by the fields of the form. `isNew`: it needs a shop. `savedGstin`: that of the record. */
+export function customerProblems({ customerName, email, taxId, pan, shopId }: CustomerEntry, { isNew, savedGstin }: { isNew: boolean; savedGstin?: string }): FieldErrors {
+  const gstin = gstinProblem(taxId, savedGstin);
   const number = pan.trim().toUpperCase();
   return {
     ...(isNew && !shopId ? { shopId: 'Choose the shop' } : {}),
     ...(customerName.trim().length < 2 ? { customerName: 'Enter the customer’s name' } : {}),
     ...(email.trim() && !EMAIL.test(email.trim()) ? { email: 'Check the email address' } : {}),
-    ...(gstin && !GSTIN.test(gstin) ? { taxId: 'A GSTIN has 15 characters, like 29ABCDE1234F1Z5' } : {}),
+    ...(gstin ? { taxId: gstin } : {}),
     ...(number && !PAN.test(number) ? { pan: 'A PAN has 10 characters, like ABCDE1234F' } : {}),
   };
 }

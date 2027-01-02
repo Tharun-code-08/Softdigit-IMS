@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from '@/components/AppModal';
 import { Button } from '@/components/ui';
@@ -71,6 +72,12 @@ export function BarcodeScanner({
   const manualInputRef = useRef<TextInputInstance>(null);
   const lockedRef = useRef(false);
   const recentScans = useRef(new Map<string, number>());
+  // Another page can come over this one while the camera is open, such as by a shortcut of the app's icon. The camera would lie over that page, and what is scanned for it would land here.
+  const latest = useRef({ visible, onClose });
+  latest.current = { visible, onClose };
+  useFocusEffect(useCallback(() => () => {
+    if (latest.current.visible) latest.current.onClose();
+  }, []));
 
   useEffect(() => {
     if (visible && permission && !permission.granted && permission.canAskAgain) {

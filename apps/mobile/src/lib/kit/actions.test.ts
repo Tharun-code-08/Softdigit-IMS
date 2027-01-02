@@ -4,12 +4,12 @@ import { APPROVAL_ACTIONS, APPROVE, decidedBy, type ApprovalFacts } from './acti
 import { CREDIT_NOTE_ACTIONS } from './actions/credit-note';
 import { CUSTOMER_ACTIONS } from './actions/customer';
 import { CUSTOMER_RETURN_ACTIONS } from './actions/customer-return';
-import { DAMAGE_REPORT_ACTIONS } from './actions/damage-report';
+import { DAMAGE_REPORT_ACTIONS, damageIsOver } from './actions/damage-report';
 import { DELIVERY_NOTE_ACTIONS } from './actions/delivery-note';
 import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type EwayBillFacts } from './actions/eway-bill';
-import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
+import { GOODS_ISSUE_ACTIONS, issueIsOver } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS, receiptIsOver } from './actions/goods-receipt';
-import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
+import { ASK_PORTAL, canAskPortal, INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { INVITATION_ACTIONS, type InvitationFacts } from './actions/invitation';
 import { MATERIAL_REQUEST_ACTIONS, movedFrom, newOrderOf, newTransferOf, orderedFrom, requestHint, requestIsOver, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
@@ -18,8 +18,9 @@ import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
 import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
-import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
+import { startStep, STOCK_COUNT_ACTIONS, takeOverStep } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
+import { toStocktake } from '@/lib/stock-count';
 import { startedAs, STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
 import { SUPPLIER_ACTIONS } from './actions/supplier';
 import { SUPPLIER_BILL_ACTIONS, voidHint as supplierBillHint } from './actions/supplier-bill';
@@ -161,6 +162,16 @@ describe('a bill', () => {
     expect([voidHint(paid, withRights('shop:read')), voidHint(paid, person({ isReadOnly: true })), voidHint(bill({ status: 'VOID' }), person())]).toEqual([null, null, null]);
   });
 
+  it('is asked for again at the portal only when it was refused, by whoever may', () => {
+    const refused = bill({ einvoice: einvoice('FAILED') });
+    expect([canAskPortal(refused, person()), canAskPortal(refused, withRights('compliance:write'))]).toEqual([true, true]);
+    for (const status of ['PENDING', 'GENERATED', 'CANCELLED']) expect(canAskPortal(bill({ einvoice: einvoice(status) }), person())).toBe(false);
+    expect([canAskPortal(bill(), person()), canAskPortal({ ...refused, status: 'VOID' }, person()), canAskPortal(refused, withRights('shop:write')), canAskPortal(refused, person({ off: ['compliance'] })), canAskPortal(refused, person({ isReadOnly: true }))]).toEqual([false, false, false, false, false]);
+    expect([ASK_PORTAL.stands?.(refused), ASK_PORTAL.stands?.(bill({ einvoice: einvoice('PENDING') })), ASK_PORTAL.stands?.(null)]).toEqual(['open', 'done', 'open']);
+    // It can be refused again, and then the next time needs a key of its own.
+    expect(ASK_PORTAL.isRepeatable).toBe(true);
+  });
+
   it('was voided by oneself only with the same reason and the same person', () => {
     const gone = bill({ status: 'VOID', voidReason: 'Wrong customer', voidedById: 'me' });
     expect([voidedAs('Wrong customer', 'me')(gone), voidedAs('Typed twice', 'me')(gone), voidedAs('Wrong customer', 'asha')(gone)]).toEqual(['done', 'other', 'other']);
@@ -278,10 +289,42 @@ describe('stock', () => {
     }
   });
 
+  it('has drafts that can be changed and taken away, and none of it once they are posted', () => {
+    const issue = { id: 'x', giNumber: 'GI-1', status: 'DRAFT' };
+    const report = { id: 'x', damageNumber: 'D-1', status: 'DRAFT', damagedQuantity: 1 };
+    const transfer = { id: 'x', transferNumber: 'ST-1', status: 'DRAFT' };
+    expect(offer(GOODS_ISSUE_ACTIONS, issue, withRights('goods_issue:create'))).toEqual(['post', ['change', 'delete']]);
+    expect(offer(DAMAGE_REPORT_ACTIONS, report, withRights('damage:create'))).toEqual(['post', ['change', 'delete']]);
+    // A transfer is deleted and made again.
+    expect(offer(STOCK_TRANSFER_ACTIONS, transfer, withRights('stock_transfer:create'))).toEqual(['post', ['delete']]);
+    for (const now of [withRights('goods_issue:read', 'damage:read', 'stock_transfer:read'), person({ isReadOnly: true })]) {
+      expect([offer(GOODS_ISSUE_ACTIONS, issue, now), offer(DAMAGE_REPORT_ACTIONS, report, now), offer(STOCK_TRANSFER_ACTIONS, transfer, now)]).toEqual([[null, []], [null, []], [null, []]]);
+    }
+    for (const now of [offer(GOODS_ISSUE_ACTIONS, { ...issue, status: 'POSTED' }), offer(DAMAGE_REPORT_ACTIONS, { ...report, status: 'POSTED' }), offer(STOCK_TRANSFER_ACTIONS, { ...transfer, status: 'POSTED' })]) expect(now).toEqual([null, []]);
+    expect([issueIsOver(issue), issueIsOver({ ...issue, status: 'POSTED' }), damageIsOver(report), damageIsOver({ ...report, status: 'POSTED' })]).toEqual([null, 'GI-1 is posted, so it can’t be changed.', null, 'D-1 is posted, so it can’t be changed.']);
+  });
+
+  it('keeps the drafts of reports and transfers with a server that cannot delete them', () => {
+    const older = person({ serverCan: (name) => name !== 'delete-stock-drafts' });
+    expect(offer(DAMAGE_REPORT_ACTIONS, { id: 'x', damageNumber: 'D-1', status: 'DRAFT', damagedQuantity: 1 }, older)).toEqual(['post', ['change']]);
+    expect(offer(STOCK_TRANSFER_ACTIONS, { id: 'x', transferNumber: 'ST-1', status: 'DRAFT' }, older)).toEqual(['post', []]);
+    expect(offer(GOODS_ISSUE_ACTIONS, { id: 'x', giNumber: 'GI-1', status: 'DRAFT' }, older)).toEqual(['post', ['change', 'delete']]);
+  });
+
+  it('says what becomes of the request that a transfer was made from, and is done once the draft is gone', () => {
+    const transfer = { id: 'x', transferNumber: 'ST-1', status: 'DRAFT' };
+    const step = STOCK_TRANSFER_ACTIONS.find(({ id }) => id === 'delete')?.step;
+    expect([step?.ask?.(transfer).message, step?.ask?.({ ...transfer, materialRequestId: 'm1' }).message]).toEqual([expect.not.stringMatching(/request/), expect.stringMatching(/request it was made from is open again/)]);
+    expect([step?.stands?.(null), step?.stands?.(transfer), step?.isLast]).toEqual(['done', 'open', true]);
+  });
+
   it('is billed and sent back from a receipt that is posted', () => {
     const receipt = { id: 'g1', grNumber: 'GR-118', status: 'POSTED' };
-    expect(offer(GOODS_RECEIPT_ACTIONS, receipt)).toEqual(['make-bill', ['return-to-supplier']]);
-    expect(offer(GOODS_RECEIPT_ACTIONS, { ...receipt, supplierBills: [{}] })).toEqual([null, ['return-to-supplier']]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, receipt)).toEqual(['make-bill', ['return-to-supplier', 'print-labels']]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, { ...receipt, supplierBills: [{}] })).toEqual([null, ['return-to-supplier', 'print-labels']]);
+    // Labels save nothing, so they can be printed for as long as the app can be opened.
+    expect(offer(GOODS_RECEIPT_ACTIONS, receipt, person({ isReadOnly: true }))).toEqual([null, ['print-labels']]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, receipt, person({ off: ['barcode-print'] }))).toEqual(['make-bill', ['return-to-supplier']]);
     expect(GOODS_RECEIPT_ACTIONS[0].step?.ask?.({ ...receipt, status: 'DRAFT' })).toMatchObject({ title: 'Post receipt GR-118?', message: 'Stock goes up.' });
   });
 
@@ -302,11 +345,21 @@ describe('stock', () => {
     const count = (status: string, approvalAssigneeId: string, startedById = 'ravi') => ({ id: 's1', sessionNumber: 'SC-1', status, approvalAssigneeId, startedById, assignedCounterIds: [startedById] });
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'))).toEqual(['submit', ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'me'))).toEqual([null, ['cancel']]);
+    // Nobody has started it: there is nothing in it but zeros.
+    expect(offer(STOCK_COUNT_ACTIONS, count('DRAFT', 'asha'))).toEqual([null, ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'me'))).toEqual(['approve', ['send-back', 'cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'asha'))).toEqual([null, ['cancel']]);
     // Only who is on the count, or a manager, can cancel it.
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha', 'me'), withRights('stock_count:write'))).toEqual(['submit', ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'), withRights('stock_count:write'))).toEqual(['submit', []]);
+  });
+
+  it('is started once, without what another count holds, or with what was moved into it', () => {
+    const clash = { productId: 'p1', productCode: 'PEN-1', description: 'Pen', sessionId: 's0', sessionNumber: 'SC-9', counted: false };
+    const one = (more: object = {}) => ({ ...toStocktake({ id: 's1', sessionNumber: 'SC-1' }), ...more });
+    expect(['DRAFT', 'COUNTING', 'CANCELLED'].map((status) => startStep(0).stands?.(one({ status })))).toEqual(['open', 'done', 'open']);
+    expect([startStep(0).ask, startStep(2).ask?.(one()).title]).toEqual([undefined, 'Leave out 2 products?']);
+    expect([one({ clashes: [clash] }), one({ clashes: [{ ...clash, counted: true }] }), one()].map((count) => takeOverStep.stands?.(count))).toEqual(['open', 'done', 'done']);
   });
 });
 

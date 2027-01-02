@@ -63,6 +63,8 @@ export default function StoreClosingScreen() {
   /** The day that somebody is at work on. It stays, also when a colleague starts today meanwhile. */
   const [held, setHeld] = useState<string | null>(null);
   const day = dayToShow(query.data ?? [], { asked: held ?? asked.day, today });
+  /** A link can ask for a day that is not among those that the server lists, and then another one is shown. */
+  const isMissing = asked.day !== undefined && query.data !== undefined && !query.data.some(({ id }) => id === asked.day);
   function go(to: Parameters<typeof change>[0]) {
     setHeld(null);
     change(to);
@@ -71,17 +73,19 @@ export default function StoreClosingScreen() {
   return (
     <PermissionGate permission="shop:read">
       {/* Another day, or another shop, begins anew: what was refused or is not known yet belongs to the one before. */}
-      <StoreDays key={`${shopId}:${day?.id ?? ''}`} shopId={shopId} today={today} query={query} day={day} opening={opening} onShop={(id) => go({ shopId: id, day: '' })} onDay={(id) => go({ day: id })} onHold={setHeld} />
+      <StoreDays key={`${shopId}:${day?.id ?? ''}`} shopId={shopId} today={today} query={query} day={day} isMissing={isMissing} opening={opening} onShop={(id) => go({ shopId: id, day: '' })} onDay={(id) => go({ day: id })} onHold={setHeld} />
     </PermissionGate>
   );
 }
 
-function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }: {
+function StoreDays({ shopId, today, query, day, isMissing, opening, onShop, onDay, onHold }: {
   shopId: string;
   today: string;
   query: ReturnType<typeof useClosings>;
   /** The one that is shown. Null: none was started today, and every earlier one is done with. */
   day: Closing | null;
+  /** The one that was asked for is not in the list. */
+  isMissing: boolean;
   opening: ReturnType<typeof useOpening>;
   onShop: (shopId: string) => void;
   onDay: (id: string) => void;
@@ -147,6 +151,7 @@ function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }
           : <DetailSkeleton />
         ) : (
           <>
+            {isMissing ? <Section warning><Words>The store day you opened is not in this list. It may be too long ago, or of a shop that is closed.</Words></Section> : null}
             {day ? <DayFacts day={day} /> : null}
             {mayStart ? <StartToday shopId={shopId} today={today} days={days} form={opening} onStarted={refresh} /> : day ? null : <Section><Words>No store day has been started today.</Words></Section>}
             {summary.data ? <Sales title={date === today ? 'All bills of today' : `All bills of ${formatDate(date)}`} {...summary.data} /> : null}
@@ -169,6 +174,7 @@ function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }
         <CashCountSheet
           title={`Submit ${formatDate(date)} for approval?`}
           expected={day.expectedCash}
+          paidOut={day.cashExpenses}
           confirmLabel={asking.label}
           step={step}
           onCounted={(count) => step.take(day, { id: 'submit', rules: { ...rules, stands: submittedAs(count.actualCash, now.me.id) }, send: (headers) => submitDay(day.id, count, headers) })}
@@ -192,7 +198,7 @@ function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }
 
 /** The cash of a day as the server has it, and its till shifts. */
 function DayFacts({ day }: { day: Closing }) {
-  const { status, openingCash, paymentTotals, cashRefunds, expectedCash, actualCash, variance, varianceReason, shifts } = day;
+  const { status, openingCash, paymentTotals, cashRefunds, cashExpenses, expectedCash, actualCash, variance, varianceReason, shifts } = day;
   const sentBack = sentBackFor(day);
   const difference = overOrShort(Number(variance));
   return (
@@ -204,6 +210,7 @@ function DayFacts({ day }: { day: Closing }) {
         <DetailField label="Cash at opening" value={amountText(openingCash)} />
         {Object.entries(paymentTotals ?? {}).map(([method, amount]) => <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={amountText(amount)} />)}
         {Number(cashRefunds ?? 0) > 0 ? <DetailField label="Handed back in cash" value={amountText(cashRefunds)} /> : null}
+        {Number(cashExpenses ?? 0) > 0 ? <DetailField label="Cash expenses and suppliers paid in cash" value={amountText(cashExpenses)} /> : null}
         <DetailField label="Cash expected in the drawer" value={amountText(expectedCash)} />
         {actualCash !== null ? <DetailField label="Counted" value={amountText(actualCash)} /> : null}
         {actualCash !== null && difference ? <DetailField label={Number(variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(Number(variance)))} /> : null}

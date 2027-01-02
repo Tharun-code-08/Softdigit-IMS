@@ -29,6 +29,10 @@ describe('a change of a supplier', () => {
   it('marks all that is wrong at once', () => {
     expect(supplierProblems({ ...EMPTY_SUPPLIER, supplierName: 'K', email: 'x@', taxId: '33A' })).toEqual({ supplierName: expect.any(String), email: expect.any(String), taxId: expect.any(String) });
     expect(supplierProblems(kumar)).toEqual({});
+    const wrong = { ...kumar, taxId: '33ABCDE1234F1Z5' };
+    expect([Object.keys(supplierProblems(wrong)), supplierProblems(wrong, wrong.taxId)]).toEqual([['taxId'], {}]);
+    const abroad = { ...kumar, taxId: '201234567K' };
+    expect([Object.keys(supplierProblems(abroad)), supplierProblems(abroad, abroad.taxId)]).toEqual([['taxId'], {}]);
   });
 
   it('sends only what was typed, and null for what was emptied', () => {

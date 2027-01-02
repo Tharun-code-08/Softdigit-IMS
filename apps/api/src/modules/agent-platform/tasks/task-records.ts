@@ -44,7 +44,7 @@ type Rule = {
   step?: string;
   /** Where the number is in that result ("invoice.invoiceNumber": a record the result only points at). */
   number?: string;
-  /** The id is in the approved draft, not in the result: a payment opens what was paid. */
+  /** The id is in the approved draft, not in the result: a payment opens what was paid, and a request for one the invoice. */
   idFromPayload?: string;
   next?: Next;
 };
@@ -74,6 +74,7 @@ const RULES: Record<string, Rule | Special> = {
   'partner.update_customer': { kind: 'customer', number: 'customerCode' },
   'payments.record_customer_payment': { kind: 'invoice', idFromPayload: 'invoiceId', number: 'invoice.invoiceNumber' },
   'payments.record_supplier_payment': { kind: 'supplier-bill', idFromPayload: 'supplierBillId', number: 'supplierBill.billNumber' },
+  'collections.payment_request': { kind: 'invoice', idFromPayload: 'invoiceId', number: 'invoiceNumber' },
   // Lists read from a photo, a file or words.
   'reading.po': { kind: 'purchase-order', step: 'reading.create_po', number: 'poNumber', next: CONFIRM },
   'reading.gr': { kind: 'goods-receipt', step: 'reading.create_gr', number: 'grNumber', next: POST },

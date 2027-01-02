@@ -58,6 +58,8 @@ const LIST_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'PRODUCT
 
 export function photoIntent(matched: MatchedReading, caption: string): PhotoIntent {
   if (!matched.lines.length) return { kind: 'chat' };
+  // A slip says that money was paid, whatever is written beside it ("for PO 12"): never an order or a list of goods.
+  if (matched.kind === 'PAYMENT_NOTE') return { kind: 'chat' };
   const said = caption.trim();
   // A customer's order or quotation request is read as theirs: "order this" on it does not mean buying it. Only the
   // words "purchase order" / "PO" (or asking to add products) turn it into something else.

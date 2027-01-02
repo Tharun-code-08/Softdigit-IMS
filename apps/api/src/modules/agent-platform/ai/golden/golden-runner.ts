@@ -1,13 +1,15 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { dateWords } from '../date-words';
-import { inAppPrompt, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
+import { READING_SECTION, inAppPrompt, readingMessage, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { RecordReadToolsService } from '../tools/read/record-read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
+import { collectionsSection, CollectionsWriteToolsService } from '../tools/write/collections-write-tools.service';
 import { GoodsIssueWriteToolsService } from '../tools/write/goods-issue-write-tools.service';
 import { GoodsReceiptWriteToolsService } from '../tools/write/goods-receipt-write-tools.service';
 import { InventoryWriteToolsService } from '../tools/write/inventory-write-tools.service';
+import { PaymentWriteToolsService } from '../tools/write/payment-write-tools.service';
 import { StockTransferWriteToolsService } from '../tools/write/stock-transfer-write-tools.service';
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
@@ -19,14 +21,15 @@ import type { GoldenCase } from './golden-cases';
 export const GOLDEN_USER = {
   id: 'golden-user',
   companyId: 'golden-company',
-  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'purchase_order:approve', 'goods_issue:create', 'goods_receipt:create', 'stock_transfer:create', 'damage:create'],
+  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'purchase_order:approve', 'goods_issue:create', 'goods_receipt:create', 'stock_transfer:create', 'damage:create', 'billing:write', 'accounting:post'],
 } as unknown as RequestUser;
 
 /**
  * The real tool definitions (names, descriptions, schemas) the model is offered; their handlers are never run. With
- * `draft`, the draft tools of a purchase order, goods receipt and goods issue are offered too, as in the panel.
+ * `draft`, the draft tools of a purchase order, goods receipt and goods issue are offered too, as in the panel. WhatsApp is never
+ * offered those that need a fingerprint.
  */
-export function goldenToolDefs(draft = false) {
+export function goldenToolDefs(draft = false, channel: 'web' | 'whatsapp' = 'web') {
   const registry = new ToolRegistry();
   const none = {} as never;
   new ReadToolsService(registry, none, none, none, none, none, none, none, none, none, none).onModuleInit();
@@ -39,8 +42,10 @@ export function goldenToolDefs(draft = false) {
     new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none, none, none, none).onModuleInit();
     new StockTransferWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
     new InventoryWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
+    new PaymentWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
+    new CollectionsWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
   }
-  return registry.toDefs(registry.listFor(GOLDEN_USER, {}));
+  return registry.toDefs(registry.listFor(GOLDEN_USER, {}).filter((tool) => channel === 'web' || !tool.stepUp));
 }
 
 /** The names of the tools that only draft (the person must approve): what the app counts as "a draft was made". */
@@ -88,21 +93,22 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
   const askedAgain: string[] = [];
   const draftNames = goldenDraftToolNames();
   const offersDrafts = Boolean(c.draft) || channel === 'whatsapp';
+  const tools = goldenToolDefs(offersDrafts, channel);
   // The same check the app runs on every reply, so the score is what a person would get.
   const result = await runWithDraftGuard(provider, {
     model,
     // WhatsApp always can draft (every case is offered the draft tools) and has no page.
     system:
       channel === 'whatsapp'
-        ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
-        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page, Boolean(c.phone)) ? `\n${pageNote(c.page, Boolean(c.phone))}` : ''}`,
+        ? `${whatsAppSystemPrompt({ pendingTask: c.pending, today })}${collectionsSection(tools)}${c.reading ? `\n\n${READING_SECTION}` : ''}`
+        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n${c.reading ? `\n${READING_SECTION}` : ''}${collectionsSection(tools)}\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page, Boolean(c.phone)) ? `\n${pageNote(c.page, Boolean(c.phone))}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
-    userMessage: c.question,
-    tools: goldenToolDefs(c.draft || channel === 'whatsapp'),
+    userMessage: c.reading ? readingMessage(c.question, c.reading) : c.question,
+    tools,
     executeTool,
     maxToolRounds: 6,
-  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)) }, (problems) => askedAgain.push(...problems));
+  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)), ...(c.reading ? { wrote: c.question } : {}) }, (problems) => askedAgain.push(...problems));
   return { text: result.text, calls, usage: result.usage, ms: Date.now() - started, askedAgain };
 }
 

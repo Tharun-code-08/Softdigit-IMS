@@ -28,8 +28,22 @@ the kinds of note people send that chat cannot act on: that list is what to buil
 - A product list records its quantities as opening stock only when the person switches that on.
 - Photos and their readings are deleted with their chat.
 
-Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
+Not handled yet: expense slips (the chat says where they are entered: Cash expense or Supplier bills), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.
+
+## Money: asking a customer, and payment notes
+
+- `ask_for_payment` (`ai/tools/write/collections-write-tools.service.ts`) drafts one email about one invoice and sends it through
+  `CollectionsService.requestPayment`, as the page of the invoice does. Right, module and plan are asked when it is offered, when it drafts
+  and when it is approved.
+- The approval sends what was shown, or nothing: another open amount, another address or a request that somebody else sent
+  since is refused in the service (`RequestAsSeen`).
+- `CollectionsService.mayNotAsk` refuses an address that bounced and a customer who said stop, in the chat and on the page.
+- An address, and "this is another payment", are taken only from what stands in the chat (`AgentToolContext.said`), not from the model's word.
+- A payment note (a receipt, a cheque, a UPI slip) only fills in a draft. Who paid whom comes from the paper; when it does not say, the person is
+  asked. `write/payment-match.ts` finds the bill: its number, else the exact open amount, else the only open bill, else a question.
+- The same reference on a payment that stands stops the draft, and is looked for once more at the approval.
+- A number of 13 to 19 digits can be a card's: it goes into no reference and no text for the model.
 
 ## Reliability and recovery contract
 

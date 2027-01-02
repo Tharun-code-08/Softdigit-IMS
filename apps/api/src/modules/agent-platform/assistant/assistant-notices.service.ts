@@ -16,7 +16,7 @@ type Words = { type: AlertType; title: string; message: string };
 
 /** "Purchase order draft #421"; a kind without a name of its own is just "Draft #421". */
 export function draftName({ type, taskNumber }: NamedDraft): string {
-  const words = type.startsWith('payments.') ? 'payment' : recordKindOf(type)?.replace(/-/g, ' ');
+  const words = type.startsWith('payments.') ? 'payment' : type === 'collections.payment_request' ? 'payment request' : recordKindOf(type)?.replace(/-/g, ' ');
   return words ? `${words[0].toUpperCase()}${words.slice(1)} draft #${taskNumber}` : `Draft #${taskNumber}`;
 }
 

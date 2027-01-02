@@ -1,5 +1,5 @@
 import { draftNotes } from './ai-orchestrator.service';
-import { saleNotIssue, secondDraft } from './second-draft';
+import { saleNotIssue, secondDraft, secondMoneyDraft } from './second-draft';
 
 const call = (name: string, input: Record<string, unknown>) => ({ id: '1', name, input });
 const po = (supplier: string, ...names: string[]) => call('create_purchase_order', { supplier, items: names.map((product_query) => ({ product_query, quantity: 5 })) });
@@ -49,6 +49,25 @@ describe('goods for a customer', () => {
     expect(saleNotIssue(issue({ issue_type: 'Usage' }), all)).toBeNull();
     // Selling is switched off, or not this person's: no dead end.
     expect(saleNotIssue(issue({}), new Set(['create_goods_issue']))).toBeNull();
+  });
+});
+
+describe('two drafts about money in one message', () => {
+  const ask = (input: Record<string, unknown>) => call('ask_for_payment', input);
+  const paid = (input: Record<string, unknown>) => call('record_customer_payment', input);
+
+  it('never replace each other, also not for one customer', () => {
+    expect(secondDraft(ask({ customer: 'Kumar', invoice_number: 'INV-1' }), ask({ customer: 'Kumar', invoice_number: 'INV-2' }))).toContain('this draft comes first');
+    expect(secondDraft(ask({ customer: 'Kumar' }), ask({ customer: 'Asha' }))).toContain('this draft comes first');
+    expect(secondDraft(paid({ customer: 'Kumar', amount: 5000 }), paid({ customer: 'Kumar', amount: 2000 }))).toContain('this draft comes first');
+    expect(secondDraft(ask({ customer: 'Kumar' }), ask({ customer: 'kumar ', message: 'by Friday please' }))).toBeNull();
+  });
+
+  it('are kept apart in the app too, where other drafts of one message may follow each other', () => {
+    expect(secondMoneyDraft(ask({ customer: 'Kumar' }), ask({ customer: 'Asha' }))).toContain('this draft comes first');
+    expect(secondMoneyDraft(po('Kumar', 'pen'), paid({ customer: 'Asha', amount: 10 }))).toContain('this draft comes first');
+    expect(secondMoneyDraft(po('Kumar', 'pen'), po('Balaji', 'ruler'))).toBeNull();
+    expect(secondMoneyDraft(null, ask({ customer: 'Kumar' }))).toBeNull();
   });
 });
 

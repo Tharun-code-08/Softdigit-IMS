@@ -43,6 +43,7 @@ export const DRAFT_LABELS: Record<string, string> = {
   'sales.create_so': 'Sales order',
   'sales.confirm_so': 'Confirm order',
   'sales.create_invoice': 'Invoice',
+  'collections.payment_request': 'Ask for payment',
   'reading.products': 'Products from a list',
   'catalog.create_product': 'Add product',
   'catalog.update_product': 'Edit product',

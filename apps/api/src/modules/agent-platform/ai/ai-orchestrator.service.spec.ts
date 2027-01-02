@@ -293,7 +293,7 @@ describe('AiOrchestratorService.respond', () => {
     await h.service.respond(link, conversation, 'stock of pens');
     // Handlers receive the immutable per-turn ExecutionContext.
     expect(h.stockHandler).toHaveBeenCalledWith(
-      { user: requestUser, companyId: 'c1', conversationId: 'conv-1', linkId: 'link-1', turnId: expect.any(String), signal: expect.any(AbortSignal) },
+      { user: requestUser, companyId: 'c1', conversationId: 'conv-1', linkId: 'link-1', turnId: expect.any(String), said: { person: expect.arrayContaining(['stock of pens']), assistant: expect.any(Array) }, signal: expect.any(AbortSignal) },
       { query: 'pen' },
     );
     expect(executed).toEqual({ content: JSON.stringify([{ productCode: 'PEN-01', totalStock: 42 }]) });

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn(), dismissTo: vi.fn() }));
+const h = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn(), dismissTo: vi.fn(), replace: vi.fn() }));
 vi.mock('expo-router', () => ({ router: h }));
 
 import { useAssistantStore } from '@/store/assistantStore';
 import { useLockStore } from '@/store/lockStore';
 import type { AskedAbout } from './ask-ai';
-import { chatInFront, openAskAi, openNoticed } from './open-ask-ai';
+import { chatInFront, goOnInChat, openAskAi, openNoticed } from './open-ask-ai';
 
 const INVOICE: AskedAbout = { kind: 'invoice', id: 'i1', title: 'INV-0042', what: 'this invoice' };
 const went = () => [h.push, h.navigate, h.dismissTo].map(({ mock }) => mock.calls.flat());
@@ -31,6 +31,24 @@ describe('opening the chat', () => {
     openAskAi({ about: INVOICE });
     expect(useAssistantStore.getState()).toMatchObject({ about: INVOICE, from: null });
     expect(went()).toEqual([[], ['/assistant'], ['/assistant']]);
+  });
+});
+
+describe('going on in the chat from a page that is done with', () => {
+  it('starts a new one in the place of that page', () => {
+    useAssistantStore.getState().askFrom(INVOICE, null);
+    useAssistantStore.getState().openChat('chat-1');
+    goOnInChat(null);
+    expect(useAssistantStore.getState()).toMatchObject({ activeId: null, resumed: true, about: null });
+    expect([went(), h.replace.mock.calls.flat()]).toEqual([[[], [], []], ['/assistant']]);
+  });
+
+  it('goes back to the chat that lies below, as there is one page for it', () => {
+    useAssistantStore.getState().setChatPage('front');
+    useAssistantStore.getState().setChatPage('below');
+    goOnInChat('chat-2');
+    expect(useAssistantStore.getState().activeId).toBe('chat-2');
+    expect([went(), h.replace.mock.calls.flat()]).toEqual([[[], [], ['/assistant']], []]);
   });
 });
 

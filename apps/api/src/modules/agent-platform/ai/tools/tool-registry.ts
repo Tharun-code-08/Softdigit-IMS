@@ -19,6 +19,11 @@ export type AgentToolContext = Readonly<{
   linkId?: string;
   /** Stable turn identifier persisted as draft provenance when a tool creates a task. */
   turnId?: string;
+  /**
+   * What was written in this chat, oldest first and with the message being answered, without the text read from papers. For what a tool may
+   * take only from the person, and never from the model's word. Absent: nothing is known to have been said.
+   */
+  said?: Readonly<{ person: readonly string[]; assistant: readonly string[] }>;
   /** Cooperative cancellation from the caller and the tool timeout; handlers may ignore it. */
   signal?: AbortSignal;
 }>;

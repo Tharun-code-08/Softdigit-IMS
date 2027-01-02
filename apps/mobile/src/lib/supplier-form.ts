@@ -4,7 +4,7 @@ import type { SameRules } from '@/lib/kit/form-values';
 import type { Status } from '@/lib/kit/status';
 import { isSameText } from '@/lib/as-sent';
 import { sameAnswers } from '@/lib/kit/own-answers';
-import { GSTIN } from './customer-form';
+import { cleanGstin, GSTIN, gstinProblem } from '@/lib/gstin';
 
 /** The form of a supplier: what is sent, and what is wrong in it. Bank details and TDS stay on the website. Tested in supplier-form.test.ts. */
 export type SupplierForm = {
@@ -34,8 +34,8 @@ export function supplierBody(form: SupplierForm, editing: boolean): { body: Reco
   if (name.length < 2) return { body: null, problem: 'Enter the supplier’s name.' };
   const email = form.email.trim();
   if (email && !isEmail(email)) return { body: null, problem: 'Check the email address.' };
-  const taxId = form.taxId.trim().toUpperCase();
-  if (taxId && !GSTIN.test(taxId)) return { body: null, problem: 'A GSTIN has 15 characters, like 29ABCDE1234F1Z5.' };
+  const taxId = cleanGstin(form.taxId);
+  if (taxId && !GSTIN.test(taxId)) return { body: null, problem: 'A GSTIN has 15 characters, like 29ABCDE1234F1ZW.' };
   const body: Record<string, string | null> = { supplierName: name };
   const fields: [keyof SupplierForm, string][] = [
     ['contactPerson', form.contactPerson.trim()],
@@ -67,12 +67,13 @@ export const supplierEntry = (supplier: Saved & { isActive: boolean }, own: OwnA
   own,
 });
 
-export function supplierProblems({ supplierName, email, taxId }: SupplierForm): FieldErrors {
-  const gstin = taxId.trim().toUpperCase();
+/** `savedGstin`: that of the record. */
+export function supplierProblems({ supplierName, email, taxId }: SupplierForm, savedGstin?: string): FieldErrors {
+  const gstin = gstinProblem(taxId, savedGstin);
   return {
     ...(supplierName.trim().length < 2 ? { supplierName: 'Enter the supplier’s name' } : {}),
     ...(email.trim() && !isEmail(email.trim()) ? { email: 'Check the email address' } : {}),
-    ...(gstin && !GSTIN.test(gstin) ? { taxId: 'A GSTIN has 15 characters, like 29ABCDE1234F1Z5' } : {}),
+    ...(gstin ? { taxId: gstin } : {}),
   };
 }
 

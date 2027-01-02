@@ -6,6 +6,7 @@ import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { answerOf } from '@/lib/answer-check';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import type { IssuePatch } from '@/lib/documents/issue-edit';
 import { num } from '@/lib/fetch-page';
 import { alertKeys, dashboardKeys, giKeys, productKeys, reportKeys } from '@/lib/query-keys';
 
@@ -14,7 +15,8 @@ export type GoodsIssueItem = {
   productId: string;
   quantity: number;
   uom: string;
-  product?: { productCode: string; description: string } | null;
+  serialNumbers: string[];
+  product?: { productCode: string; description: string; isSerialised?: boolean } | null;
 };
 
 export type GoodsIssue = {
@@ -61,6 +63,7 @@ function toIssue(raw: unknown): GoodsIssue {
           productId: String(item.productId ?? ''),
           quantity: num(item.quantity),
           uom: String(item.uom ?? ''),
+          serialNumbers: Array.isArray(item.serialNumbers) ? item.serialNumbers.map(String) : [],
           product: item.product ?? null,
         }))
       : [],
@@ -89,14 +92,19 @@ export async function readGoodsIssue(id: string): Promise<GoodsIssue> {
   return { ...toIssue(raw), customFields: raw.customFields ?? null };
 }
 
-export function useGoodsIssue(id: string) {
-  return useQuery({ queryKey: giKeys.detail(id), queryFn: () => readGoodsIssue(id), enabled: !!id, subscribed: useInFront(giKeys.detail(id)) });
+/** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
+export function useGoodsIssue(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
+  return useQuery({ queryKey: giKeys.detail(id), queryFn: () => readGoodsIssue(id), enabled: !!id, subscribed: useInFront(giKeys.detail(id)) || isAnew, ...(isAnew ? { refetchOnMount: 'always' as const } : {}) });
 }
 
 /** Posts a draft, for hooks/use-step. New ones are saved by the queue (hooks/use-queue-form). */
 export const postGoodsIssue = (id: string, headers: Record<string, string>) => api.post(`/goods-issues/${id}/post`, undefined, { headers });
 
-/** After an issue was made or posted: the lists, the stock and the figures of Home. The page of the issue reads itself. */
+/** Changes a draft. The server compares no version, so the form reads it first. */
+export const patchGoodsIssue = (id: string, body: IssuePatch & { customFields?: Record<string, unknown> }) => api.patch(`/goods-issues/${id}`, body);
+export const deleteGoodsIssue = (id: string, headers: Record<string, string>) => api.delete(`/goods-issues/${id}`, { headers });
+
+/** After an issue was made, changed, posted or deleted: the lists, the stock and the figures of Home. The page of the issue reads itself. */
 export function useRefreshGoodsIssues(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {

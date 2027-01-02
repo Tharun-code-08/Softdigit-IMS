@@ -18,6 +18,8 @@ import { isKeptOnPhone } from '@/lib/persisted-keys';
 import { barcodeKeys, closingKeys, customerKeys, invoiceKeys, poKeys, posKeys, productKeys, supplierKeys } from '@/lib/query-keys';
 import { savedProducts } from '@/lib/saved-products';
 import { workCopy } from '@/lib/work-copy-store';
+import { countSheets } from '@/lib/count-store';
+import { toStocktake } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { asyncStoragePersister, clearQueryCache, OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
 
@@ -86,8 +88,12 @@ describe('how long an answer stays in the memory', () => {
     expect(savedProducts(queryClient, 'main').map(({ productCode, stockByShop }) => [productCode, stockByShop])).toEqual([['RICE-9', { main: 7 }]]);
     const inCopy = () => [...h.stored.keys()].filter((key) => key.startsWith('work-copy:'));
     expect(inCopy()).toHaveLength(1);
+    // The counts that somebody is at go with it.
+    await countSheets.put(toStocktake({ id: 'c1', status: 'COUNTING' }), countSheets.begin('c1'));
+    const sheets = () => [...h.stored.keys()].filter((key) => key.startsWith('count-sheet:'));
+    expect(sheets()).toEqual(['count-sheet:A:c1:u1']);
     await clearQueryCache();
-    expect([savedProducts(queryClient), inCopy()]).toEqual([[], []]);
+    expect([savedProducts(queryClient), inCopy(), sheets(), countSheets.all()]).toEqual([[], [], [], []]);
     useAuthStore.getState().clear();
   });
 

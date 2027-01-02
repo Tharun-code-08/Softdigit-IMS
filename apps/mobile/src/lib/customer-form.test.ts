@@ -34,6 +34,15 @@ describe('customer form', () => {
     expect(customerProblems({ ...emptyCustomer(''), customerName: 'Ravi Stores' }, { isNew: false })).toEqual({});
   });
 
+  it('marks a mistyped GSTIN, but not the one that the customer has already', () => {
+    const typed = { ...emptyCustomer('main'), customerName: 'Ravi Stores', taxId: '29ABCDE1234F1Z5' };
+    expect(Object.keys(customerProblems(typed, { isNew: true }))).toEqual(['taxId']);
+    expect(customerProblems({ ...typed, taxId: '29abcde1234f1zw' }, { isNew: true })).toEqual({});
+    // Somebody changes only the phone number.
+    expect(customerProblems({ ...typed, phone: '98765' }, { isNew: false, savedGstin: '29ABCDE1234F1Z5' })).toEqual({});
+    expect(customerProblems({ ...typed, taxId: '201234567K' }, { isNew: false, savedGstin: '201234567K' })).toEqual({});
+  });
+
   it('shows again what an older version of the app had sent', () => {
     const sent = { customerName: 'Ravi Stores', phone: '98400', shopId: 'town' };
     expect(restoredValues(emptyCustomer('main'), sent)).toEqual({ ...emptyCustomer('town'), customerName: 'Ravi Stores', phone: '98400' });

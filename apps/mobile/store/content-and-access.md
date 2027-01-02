@@ -48,10 +48,11 @@ Expo plugins that need something from the phone:
 | Plugin | Why |
 |---|---|
 | `expo-camera` | Scan barcodes and take photos (sound off) |
-| `expo-image-picker` | Take or pick pictures of returned goods and papers (microphone off) |
+| `expo-image-picker` | Take or pick pictures of products, goods, bills and papers (microphone off) |
 | `expo-local-authentication` | App lock and "Confirm it's you" |
 | `expo-notifications` | Push notifications |
 | `expo-secure-store` | Keep the sign-in safe on the phone |
+| `expo-sharing` | Be offered for pictures in the phone's "Share" list (asks for no permission) |
 
 ### Expected in the built app
 

@@ -6,12 +6,14 @@ import type { Response } from 'supertest';
 import { signStepUpPass } from '../src/common/auth/step-up';
 import type { RequestUser } from '../src/common/types/request-user';
 import { TenantContext } from '../src/common/tenant/tenant-context';
-import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-registry';
+import { ToolRegistry, type AgentToolContext } from '../src/modules/agent-platform/ai/tools/tool-registry';
 import { LinkService } from '../src/modules/agent-platform/link/link.service';
 import { TaskFlowService } from '../src/modules/agent-platform/tasks/task-flow.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { activateBooks } from './helpers/accounting-books';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, uniqueCode, unwrap } from './helpers/e2e-http';
+import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { setModule } from './helpers/module-config';
 import { seedWorkflowMasterData, WORKFLOW_OWNER_PASSWORD, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Card = { id: string; taskNumber: number; type: string; summary: string; status: string; stepUp: boolean };
@@ -20,7 +22,8 @@ type Drafted = { task_number?: number; summary?: string; clarify?: string };
 /**
  * AI-4: drafts that move money (customer receipts) and change partner details. Approving a payment from a
  * phone-app session needs a step-up pass, as POST /payments does; the website is not asked; a WhatsApp "approve"
- * never runs it. Each draft records the money once.
+ * never runs it. Each draft records the money once. Asking a customer to pay sends one email, as it was shown, and only
+ * after the approval.
  */
 describe('Assistant actions: payments and partner changes (e2e)', () => {
   let app: INestApplication;
@@ -53,8 +56,8 @@ describe('Assistant actions: payments and partner changes (e2e)', () => {
     const link = await asSystem(() => prisma.userChannelLink.findFirstOrThrow({ where: { userId: ctx.user.id, channel: 'IN_APP' } }));
     const conversation = await asSystem(() => prisma.conversation.findFirstOrThrow({ where: { userChannelLinkId: link.id } }));
     const user = (await app.get(LinkService).buildRequestUser(link)) as RequestUser;
-    const run = (tool: string, input: Record<string, unknown>) =>
-      asTenant(ctx.companyId, async () => (await app.get(ToolRegistry).get(tool)!.handler({ user, companyId: ctx.companyId, conversationId: conversation.id }, input)) as Drafted);
+    const run = (tool: string, input: Record<string, unknown>, said?: AgentToolContext['said']) =>
+      asTenant(ctx.companyId, async () => (await app.get(ToolRegistry).get(tool)!.handler({ user, companyId: ctx.companyId, conversationId: conversation.id, said }, input)) as Drafted);
     return { link, run };
   }
 
@@ -115,6 +118,120 @@ describe('Assistant actions: payments and partner changes (e2e)', () => {
     expect(after.status).toBe(InvoiceStatus.PAID);
     expect(Number(after.paidValue)).toBe(1000);
     expect((await run('record_customer_payment', { invoice_number: invoice.invoiceNumber })).clarify).toMatch(/already fully paid/);
+  });
+
+  it('asks a customer to pay by one email, after the approval, as it was shown', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Mail is only captured: nothing below may reach a real provider.
+    expect(process.env.MAIL_TRANSPORT).toBe('json');
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    await setModule(app, ctx, 'accounting', true);
+    const today = todayDateString();
+    const own = 'accounts@customer.test';
+    const customer = await asSystem(() => prisma.customer.update({ where: { id: ctx.customerId }, data: { email: own } }));
+    const invoice = ok<{ id: string; invoiceNumber: string }>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue: 1000, invoiceDate: today, dueDate: today }));
+    const { link, run } = await toolContext(ctx);
+    const mails = () => asSystem(() => prisma.documentEmailOutbox.findMany({ where: { companyId: ctx.companyId, entityType: 'payment-request' } }));
+    const waiting = async () => ok<{ draft: Card }>(await api.get('/api/v1/assistant/draft')).draft;
+    const approve = async (id: string) => ok<{ status: string; reply: string; record?: unknown }>(await api.post(`/api/v1/assistant/drafts/${id}/approve`));
+    const ask = (input: Record<string, unknown> = {}, said?: AgentToolContext['said']) => run('ask_for_payment', { invoice_number: invoice.invoiceNumber, ...input }, said);
+
+    // Drafting sends nothing. Part of it is paid before the approval: then the email shown would be wrong, and none goes.
+    const first = await ask();
+    for (const words of [customer.customerName, 'Still owed: ₹1,000', `Goes to: ${own}`, 'No payment request was sent']) expect(first.summary).toContain(words);
+    const stale = await waiting();
+    expect(stale).toMatchObject({ type: 'collections.payment_request', stepUp: false });
+    ok(await api.post('/api/v1/payments').send({ invoiceId: invoice.id, amount: 400, method: 'Cash' }));
+    const refused = await approve(stale.id);
+    expect(refused.status).toBe('FAILED');
+    expect(refused.reply).toContain('Nothing was sent');
+    expect(await mails()).toEqual([]);
+
+    // Tapped twice at once, and once more when the answer was lost: one email, for what is open now.
+    expect((await ask()).summary).toContain('Still owed: ₹600');
+    const { id } = await waiting();
+    const answers = await Promise.all([approve(id), approve(id)]);
+    expect(answers.filter(({ status, reply }) => status === 'COMPLETED' && reply.includes('on its way')).length).toBe(1);
+    expect((await approve(id)).record).toEqual({ kind: 'invoice', id: invoice.id, number: invoice.invoiceNumber, nextStep: null });
+    expect(await mails()).toEqual([expect.objectContaining({ entityId: invoice.id, recipient: own, status: 'SENT' })]);
+    const requests = await asSystem(() => prisma.paymentRequest.findMany({ where: { invoiceId: invoice.id } }));
+    expect(requests.map(({ amount, recipient }) => [Number(amount), recipient])).toEqual([[600, own]]);
+
+    // Asked again: it says when they were asked. The customer wants no more mail before it is approved, by a text as on WhatsApp.
+    expect((await ask()).summary).toContain('Asked last on');
+    const again = await waiting();
+    const stop = await asSystem(() => prisma.customerContactChannel.create({ data: { companyId: ctx.companyId, customerId: ctx.customerId, channel: 'EMAIL', address: own, consentState: 'OPTED_OUT' } }));
+    const task = await asSystem(() => prisma.agentTask.findUniqueOrThrow({ where: { id: again.id }, include: { steps: true } }));
+    expect(await asTenant(ctx.companyId, () => app.get(TaskFlowService).handleDecision(link, task, 'approve'))).toContain('asked not to get emails');
+    expect((await ask()).clarify).toContain('asked not to get emails');
+    expect((await api.post('/api/v1/accounting/payment-requests').send({ invoiceId: invoice.id })).status).toBe(400);
+    expect(await mails()).toHaveLength(1);
+    await asSystem(() => prisma.customerContactChannel.delete({ where: { id: stop.id } }));
+
+    // A colleague asks from the page between the draft and its approval: the customer gets one email and not two.
+    await ask();
+    const twice = await waiting();
+    ok(await api.post('/api/v1/accounting/payment-requests').send({ invoiceId: invoice.id }));
+    expect(await approve(twice.id)).toMatchObject({ status: 'FAILED', reply: expect.stringContaining('was asked to pay') });
+    expect(await mails()).toHaveLength(2);
+
+    // Another address only when the person wrote it themselves.
+    const other = 'boss@customer.test';
+    expect((await ask({ recipient: other }, { person: ['remind them'], assistant: [other] })).clarify).toContain(`did not write ${other}`);
+    expect((await ask({ recipient: other }, { person: [`send it to ${other}`], assistant: [] })).summary).toContain(`Goes to: ${other}`);
+    expect((await approve((await waiting()).id)).status).toBe('COMPLETED');
+    expect((await mails()).map(({ recipient }) => recipient).sort()).toEqual([own, own, other].sort());
+  });
+
+  it('puts a photographed slip on the right bill, and stops the same slip a second time', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const { accounts } = await activateBooks(app, ctx);
+    const today = todayDateString();
+    const bill = async (totalValue: number) => ok<{ id: string; invoiceNumber: string }>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue, invoiceDate: today, dueDate: today }));
+    const [other, meant] = [await bill(1000), await bill(700)];
+    const { customerName } = await asSystem(() => prisma.customer.findUniqueOrThrow({ where: { id: ctx.customerId } }));
+    const { run } = await toolContext(ctx);
+    const approve = async () => {
+      const { draft } = ok<{ draft: Card }>(await api.get('/api/v1/assistant/draft'));
+      return ok<{ status: string; reply: string }>(await api.post(`/api/v1/assistant/drafts/${draft.id}/approve`));
+    };
+
+    const slip = { customer: customerName, amount: 700, method: 'upi', reference: '4312 5678 9012', paid_on: today };
+    expect((await run('record_customer_payment', { ...slip, amount: 300 })).clarify).toContain(meant.invoiceNumber);
+    expect((await run('record_customer_payment', slip)).summary).toContain(`Invoice: ${meant.invoiceNumber}`);
+    expect(await asSystem(() => prisma.paymentReceipt.count({ where: { shopId: ctx.shopId } }))).toBe(0);
+    expect((await approve()).status).toBe('COMPLETED');
+    const [receipt] = await asSystem(() => prisma.paymentReceipt.findMany({ where: { shopId: ctx.shopId } }));
+    expect([receipt!.invoiceId, Number(receipt!.amount), receipt!.receiptDate.toISOString().slice(0, 10)]).toEqual([meant.id, 700, today]);
+
+    // Paid in another way between the draft and its approval: the answer is plain that nothing was recorded.
+    await run('record_customer_payment', { customer: customerName, amount: 1000 });
+    ok(await api.post('/api/v1/payments').send({ invoiceId: other.id, amount: 300, method: 'Cash' }));
+    const late = await approve();
+    expect(late.status).toBe('FAILED');
+    expect(late.reply).toMatch(/exceeds open balance[\s\S]*Nothing was created/);
+
+    // The other bill is still open, and the same slip is not put on it.
+    const again = { ...slip, reference: 'UTR 431256789012' };
+    for (const input of [again, { ...again, is_another: true }]) expect((await run('record_customer_payment', input)).clarify).toContain(receipt!.receiptNumber);
+    const said = { person: ['yes, he paid twice'], assistant: [`${receipt!.receiptNumber} has that reference. Is this another payment?`] };
+    const second = await run('record_customer_payment', { ...again, is_another: true }, said);
+    expect(second.summary).toContain(`Invoice: ${other.invoiceNumber}`);
+    expect(second.summary).toContain('has the same reference');
+    expect((await approve()).status).toBe('COMPLETED');
+
+    // Money that went out, found by the supplier and the amount.
+    const supplierBill = ok<{ id: string; billNumber: string }>(
+      await api.post('/api/v1/supplier-bills').send({ supplierId: ctx.supplierId, shopId: ctx.shopId, billDate: today, supplierInvoiceNumber: uniqueCode('SLIP'), items: [{ description: 'Packing boxes', accountId: accounts.office_rent, quantity: 1, unitCost: 500, gstRate: 0 }] }),
+    );
+    const { supplierName } = await asSystem(() => prisma.supplier.findUniqueOrThrow({ where: { id: ctx.supplierId } }));
+    const cheque = { supplier: supplierName, amount: 500, method: 'cheque', reference: '000123' };
+    expect((await run('record_supplier_payment', cheque)).summary).toContain(`Bill: ${supplierBill.billNumber}`);
+    expect((await approve()).status).toBe('COMPLETED');
+    expect((await run('record_supplier_payment', cheque)).clarify).toContain('already recorded');
   });
 
   it('drafts a change to a supplier and saves only what changed', async () => {

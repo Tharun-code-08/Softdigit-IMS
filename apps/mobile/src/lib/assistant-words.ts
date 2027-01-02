@@ -254,3 +254,26 @@ export const PAPER_WORDS = {
   mayLeaveHere: 'You can leave. The answer will be here.',
   turnOn: 'Turn on notifications',
 };
+
+/** Pictures that another app shares with this one. */
+export const SHARE_WORDS = {
+  title: 'Read a paper',
+  pages: (pages: number) => count(pages, 'page'),
+  opening: 'Opening what you shared…',
+  uses: (percent: number) => `This uses part of your AI allowance. ${percent}% of this month’s is used.`,
+  read: 'Read it with Ask AI',
+  close: 'Close',
+  nothing: 'There is nothing to read here. Share a picture of a bill or a list with this app, such as from WhatsApp.',
+  notOpened: 'What you shared could not be opened. Share it again.',
+  noPicture: 'Only pictures can be read here. Share a photo or a screenshot of the paper.',
+  otherKind: 'That picture is in a format that cannot be read. Use a JPG or PNG picture.',
+  tooMany: (pages: number) => `That is too many at once. Share up to ${count(pages, 'picture')}.`,
+  signIn: 'Sign in to go on with what you shared.',
+  late: 'What you shared was not kept. Share it again.',
+  setup: 'Finish setting up first, then share it again.',
+  hr: 'This login cannot use Ask AI, so what you shared was not kept.',
+  again: 'Decide on this draft first, then share the paper again.',
+  before: 'Somebody shared this with the app before you signed in. Open it only if that was you. Close this page, and the app forgets it.',
+  mine: 'It was me, open it',
+  over: 'This is done with. You can close this page.',
+};

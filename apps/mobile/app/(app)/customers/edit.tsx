@@ -158,7 +158,7 @@ function ChangeForm({ customer }: { customer: Customer }) {
 
   function save() {
     const { values, opened } = form;
-    void form.submit({ ...customerProblems(values, { isNew: false }), ...companyProblems(company, 'customers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: customer.customFields ?? null }) });
+    void form.submit({ ...customerProblems(values, { isNew: false, savedGstin: opened.values.taxId }), ...companyProblems(company, 'customers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: customer.customFields ?? null }) });
   }
 
   return (

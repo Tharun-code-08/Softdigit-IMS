@@ -166,9 +166,15 @@ export class DamagedStockService {
     assertNotFuture(damageDate);
 
     return this.prisma.$transaction(async (tx) => {
-      const qty = dto.damagedQuantity ?? Number(existing.damagedQuantity);
-      const shopId = dto.shopId ?? existing.shopId;
-      const productId = dto.productId ?? existing.productId;
+      // Lock the report and look again: one that was posted after the read above is not rewritten.
+      const stillDraft = await tx.damagedStock.updateMany({ where: { id, status: DocumentStatus.DRAFT }, data: { updatedById: user.id } });
+      if (stillDraft.count === 0) throw new BadRequestException('Only DRAFT can be edited');
+      // What is not changed here is as another change has left it meanwhile.
+      const now = await tx.damagedStock.findUniqueOrThrow({ where: { id } });
+
+      const qty = dto.damagedQuantity ?? Number(now.damagedQuantity);
+      const shopId = dto.shopId ?? now.shopId;
+      const productId = dto.productId ?? now.productId;
       if (qty <= 0) throw new BadRequestException('Quantity must be > 0');
 
       const avail = await this.available(tx, shopId, productId);
@@ -187,7 +193,7 @@ export class DamagedStockService {
       return tx.damagedStock.update({
         where: { id },
         data: {
-          damageDate,
+          damageDate: dto.damageDate ? damageDate : undefined,
           shopId: dto.shopId ?? undefined,
           productId: dto.productId ?? undefined,
           damagedQuantity: dto.damagedQuantity !== undefined ? new Prisma.Decimal(dto.damagedQuantity) : undefined,
@@ -207,8 +213,15 @@ export class DamagedStockService {
     assertNotFuture(row.damageDate);
 
     return this.prisma.$transaction(async (tx) => {
-      const fresh = await tx.damagedStock.findUnique({ where: { id } });
-      if (!fresh || fresh.status !== DocumentStatus.DRAFT) throw new DocumentAlreadyPostedException();
+      // Claim the report before it is read: a change that is on its way ends first, and what is read then is what leaves the stock.
+      const transitioned = await tx.damagedStock.updateMany({
+        where: { id, status: DocumentStatus.DRAFT },
+        data: { status: DocumentStatus.POSTED, postedAt: new Date(), updatedById: user.id },
+      });
+      if (transitioned.count === 0) {
+        throw new DocumentAlreadyPostedException();
+      }
+      const fresh = await tx.damagedStock.findUniqueOrThrow({ where: { id } });
 
       const avail = await this.available(tx, fresh.shopId, fresh.productId);
       if (avail.lt(fresh.damagedQuantity)) {
@@ -224,14 +237,6 @@ export class DamagedStockService {
       }
 
       const beforeQty = Number(avail);
-
-      const transitioned = await tx.damagedStock.updateMany({
-        where: { id, status: DocumentStatus.DRAFT },
-        data: { status: DocumentStatus.POSTED, postedAt: new Date(), updatedById: user.id },
-      });
-      if (transitioned.count === 0) {
-        throw new DocumentAlreadyPostedException();
-      }
 
       // B3.7c: a serialised product is written off by serial.
       if (this.serials) {
