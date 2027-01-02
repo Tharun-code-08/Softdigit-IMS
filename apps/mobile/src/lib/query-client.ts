@@ -3,6 +3,7 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import type { Persister } from '@tanstack/react-query-persist-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LIST_KEPT_MS, QUERY_STALE_TIME } from '@/lib/constants';
+import { countSheets } from '@/lib/count-store';
 import { CRM_ON_THE_WAY } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { MOST_READ, MOST_WITH_PRODUCTS, openCopy, signCopy, worthKeeping, writtenText } from '@/lib/kept-copy';
@@ -88,13 +89,15 @@ export const asyncStoragePersister: Persister = {
   removeClient: () => onPhone.removeClient(),
 };
 
-/** The person may do other things than before: the work copy can have shops in it that are no longer theirs. It is read anew. */
-export const forgetWorkCopy = (): Promise<void> => workCopy.forget();
+/** The person may do other things than before: the work copy can have shops in it that are no longer theirs, and so can the counts that are kept beside it. They are read anew. */
+export async function forgetWorkCopy(): Promise<void> {
+  await Promise.all([workCopy.forget(), countSheets.forget()]);
+}
 
-/** Drops everything that was read, in memory at once and then on the phone, the work copy with it, so the next user starts clean. */
+/** Drops everything that was read, in memory at once and then on the phone, the work copy and the counts with it, so the next user starts clean. */
 export async function clearQueryCache(): Promise<void> {
   queryClient.clear();
-  const forgotten = workCopy.forget();
+  const forgotten = forgetWorkCopy();
   forgetTaggedSettings();
   try {
     await asyncStoragePersister.removeClient();

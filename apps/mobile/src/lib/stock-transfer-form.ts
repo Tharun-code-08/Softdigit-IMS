@@ -1,6 +1,6 @@
 /**
- * The stock transfer form, as on the web (apps/web/src/pages/StockTransfersPage.tsx): from and to plant with an
- * optional storage location each, the transfer date, notes and the lines (Product, Qty, UOM). Pure, tested in
+ * The stock transfer form, as on the web (apps/web/src/pages/StockTransfersPage.tsx): from and to shop with an
+ * optional storage area each, the transfer date, notes and the lines (Product, Qty, UOM). Pure, tested in
  * stock-transfer-form.test.ts.
  */
 import type { FieldErrors } from '@/lib/errors';
@@ -37,8 +37,8 @@ function lineProblems({ quantity, serialised, label, serials = [] }: TransferLin
 /** What is missing or wrong, by the fields of the form, in the web's words. */
 export function transferProblems({ fromShopId, toShopId, transferDate, lines }: TransferFormValues, today: string): FieldErrors {
   return {
-    ...(fromShopId ? {} : { fromShopId: 'Select the from plant' }),
-    ...(!toShopId ? { toShopId: 'Select the to plant' } : fromShopId === toShopId ? { toShopId: 'From and to plants must differ' } : {}),
+    ...(fromShopId ? {} : { fromShopId: 'Choose the shop it leaves' }),
+    ...(!toShopId ? { toShopId: 'Choose the shop it goes to' } : fromShopId === toShopId ? { toShopId: 'Choose another shop than the one it leaves' } : {}),
     ...(transferDate && transferDate <= today ? {} : { transferDate: transferDate ? 'Transfer date cannot be in the future' : 'Choose a date' }),
     ...(lines.length > 0 ? {} : { lines: 'Add at least one line' }),
     ...Object.fromEntries(lines.flatMap((line, index) => Object.entries(lineProblems(line)).map(([name, said]) => [`lines.${index}.${name}`, said]))),
@@ -68,11 +68,14 @@ export function swapped(values: TransferFormValues): TransferFormValues {
   };
 }
 
-/** One more of a product, or a line for it. */
-export function withProduct(lines: readonly TransferLineDraft[], line: Omit<TransferLineDraft, 'quantity' | 'serials'>): TransferLineDraft[] {
-  if (!lines.some(({ productId }) => productId === line.productId)) return [...lines, { ...line, quantity: '1', serials: [] }];
-  return lines.map((one) => (one.productId === line.productId ? { ...one, quantity: String(addQuantity(parseQuantity(one.quantity) || 0, 1)) } : one));
+/** More of a product, or a line for it. `quantity`: always in the unit that the product is kept in, such as the pieces of a box that was scanned, as the server turns no box into pieces here. */
+export function withProduct(lines: readonly TransferLineDraft[], line: Omit<TransferLineDraft, 'quantity' | 'serials'>, quantity = 1): TransferLineDraft[] {
+  if (!lines.some(({ productId }) => productId === line.productId)) return [...lines, { ...line, quantity: String(quantity), serials: [] }];
+  return lines.map((one) => (one.productId === line.productId ? { ...one, quantity: String(addQuantity(parseQuantity(one.quantity) || 0, quantity)) } : one));
 }
+/** The lines with what there is to send, where a scan has not said it and it is known by now. `heldOf` answers null while nobody knows. */
+export const withHeld = (lines: readonly TransferLineDraft[], heldOf: (productId: string) => number | null): TransferLineDraft[] =>
+  lines.map((line) => (line.available === null ? { ...line, available: heldOf(line.productId) } : line));
 
 export type StockTransferBody = {
   fromShopId: string;

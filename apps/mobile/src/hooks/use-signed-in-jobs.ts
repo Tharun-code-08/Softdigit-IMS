@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useNoteDocumentsNews } from '@/hooks/use-documents-news';
@@ -13,6 +14,7 @@ import { removeFiles } from '@/lib/files/share-file';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
 import { tidyPapers } from '@/lib/send-papers';
+import { useArrivalStore } from '@/store/arrivalStore';
 
 /** What runs while somebody is signed in, whatever page is open. One line for each job; what it does stands in its own file. */
 export function useSignedInJobs(): void {
@@ -27,6 +29,7 @@ export function useSignedInJobs(): void {
   useKeepWorkCopy();
   useRestoreKey();
   useNoteDocumentsNews();
+  useTellIn();
 }
 
 /** The same for somebody who works only for HR: no stock, nothing to send later, and no number to sign in with. */
@@ -48,4 +51,15 @@ function useNoFilesLeft(): void {
     removePickedCopies();
     removeFiles(COMMENT_FOLDERS.picked);
   }, []);
+}
+
+/** What was shared with the app waits until these pages are in front (components/ArrivalGuard): an invitation or "Confirm it's you" comes first. */
+function useTellIn(): void {
+  useFocusEffect(
+    useCallback(() => {
+      const { setIn } = useArrivalStore.getState();
+      setIn(true);
+      return () => setIn(false);
+    }, []),
+  );
 }

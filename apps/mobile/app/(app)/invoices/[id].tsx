@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AskForPayment } from '@/components/AskForPayment';
 import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { DetailField } from '@/components/DetailField';
-import { confirmWithoutEinvoice, EinvoiceNoticeCard } from '@/components/EinvoiceNotice';
+import { confirmWithoutEinvoice, EinvoiceNoticeCard, EinvoiceNumberCard } from '@/components/EinvoiceNotice';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { Item, Section, Statuses, Words } from '@/components/kit/Parts';
 import { RecordPage } from '@/components/kit/RecordPage';
@@ -15,18 +15,20 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useRefreshInvoices } from '@/hooks/use-invoice-create';
-import { emailInvoice, invoiceLines, invoiceStatuses, readInvoice, useInvoice, voidInvoice, type Invoice } from '@/hooks/use-invoices';
+import { askPortalAgain, emailInvoice, invoiceLines, invoiceStatuses, readInvoice, useInvoice, voidInvoice, type Invoice } from '@/hooks/use-invoices';
 import { usePaper } from '@/hooks/use-paper';
 import { recordPaymentRoute } from '@/hooks/use-record-payment';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useStep } from '@/hooks/use-step';
+import { taxRows } from '@/lib/bill-tax';
 import type { InvoicePayment } from '@/lib/documents/invoice-payments';
 import { paperVersion } from '@/lib/einvoice';
 import { ewayRoute, ewayTitle } from '@/lib/eway-bill';
 import { formatDate, formatMoney, instantText } from '@/lib/format';
+import { placeOfSupplyText } from '@/lib/gst-states';
 import { canEmailInvoice, isOverdue } from '@/lib/invoice-chase';
 import type { OfferedAction } from '@/lib/kit/actions';
-import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceAction } from '@/lib/kit/actions/invoice';
+import { ASK_PORTAL, canAskPortal, INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceAction } from '@/lib/kit/actions/invoice';
 import { companyToday } from '@/lib/kit/clock';
 import { documentStatus } from '@/lib/kit/document-status';
 import { paperOf, type HandOverKind } from '@/lib/kit/hand-over';
@@ -39,6 +41,7 @@ import { useAuthStore } from '@/store/authStore';
 
 /** Neither a draft nor a voided bill is handed to the customer. */
 const isIssued = ({ status }: Invoice) => canEmailInvoice(status);
+const isWalkIn = ({ walkInName, customer }: Invoice) => Boolean(walkInName) || customer?.customerCode === WALK_IN_CUSTOMER_CODE;
 const buyerOf = ({ walkInName, customer }: Invoice) => walkInName ?? customer?.customerName;
 
 const receiptTitle = ({ number, amount }: InvoicePayment, money: (value: number) => string) => [number, money(amount)].filter(Boolean).join(' · ');
@@ -124,11 +127,18 @@ export default function InvoiceScreen() {
           const { customer, salesOrder, salesOrderId, ewayBills = [], creditNotes = [], payments } = one;
           return (
             <>
-              {isIssued(one) ? <EinvoiceNoticeCard einvoice={one.einvoice} /> : null}
+              {isIssued(one) ? (
+                <EinvoiceNoticeCard
+                  einvoice={one.einvoice}
+                  again={canAskPortal(one, now) ? { onPress: () => void step.take(one, { id: 'ask-portal', rules: ASK_PORTAL, send: (headers) => askPortalAgain(one, headers) }), isBusy: step.busy === 'ask-portal', disabled: step.busy !== null } : null}
+                />
+              ) : null}
               <Section>
                 <DetailField label="Invoice date" value={formatDate(one.invoiceDate)} />
                 <DetailField label={isOverdue(one, companyToday()) ? 'Due date (overdue)' : 'Due date'} value={formatDate(one.dueDate)} />
                 {shop ? <DetailField label="Shop" value={shop} /> : null}
+                {one.placeOfSupply ? <DetailField label="Place of supply" value={placeOfSupplyText(one.placeOfSupply)} /> : null}
+                {customer?.taxId && !isWalkIn(one) ? <DetailField label="Customer’s GSTIN" value={customer.taxId} /> : null}
                 {one.currency ? <DetailField label="Currency" value={one.currency} /> : null}
                 {one.voidedAt ? <DetailField label="Voided on" value={instantText(one.voidedAt)} /> : null}
                 {one.voidReason ? <DetailField label="Why it was voided" value={one.voidReason} /> : null}
@@ -138,12 +148,14 @@ export default function InvoiceScreen() {
 
               <Section title="Amounts">
                 {one.discountAmount ? <DetailField label="Discount" value={money(one.discountAmount)} /> : null}
-                {one.taxAmount ? <DetailField label="Tax" value={money(one.taxAmount)} /> : null}
+                {taxRows(one).map(({ label, amount }) => <DetailField key={label} label={label} value={money(amount)} />)}
                 <DetailField label="Total" value={money(one.totalValue)} />
                 <DetailField label="Paid" value={money(one.paidValue)} />
                 {one.creditedValue ? <DetailField label="Credited" value={money(one.creditedValue)} /> : null}
                 {isIssued(one) ? <DetailField label="Still owed" value={money(one.balance)} /> : null}
               </Section>
+
+              <EinvoiceNumberCard einvoice={one.einvoice} />
 
               {lines.length > 0 ? (
                 <Section title={`Lines (${lines.length})`}>

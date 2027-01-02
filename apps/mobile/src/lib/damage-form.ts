@@ -1,6 +1,6 @@
 /** The form of a damage report. Pure rules, tested in damage-form.test.ts. */
 import type { FieldErrors } from '@/lib/errors';
-import type { Product } from '@/lib/product-record';
+import { normalizeProduct, type Product } from '@/lib/product-record';
 import { parseQuantity } from '@/lib/quantity';
 import { serialProblem } from '@/lib/serials';
 
@@ -23,8 +23,21 @@ export const emptyDamage = (shopId: string): DamageForm => ({ shopId, product: n
 export const isEmptyDamage = ({ product, remarks, otherReason }: DamageForm): boolean => product === null && !remarks.trim() && !otherReason.trim();
 export const isOtherReason = (reason: string): boolean => reason === OTHER;
 
+/**
+ * A product that was scanned. A box stands for the pieces in it. One piece leaves the number as it is: it may have been typed before. How much there is of it
+ * nobody has said with the code.
+ */
+export const scannedDamage = (product: object, quantity: number): Pick<DamageForm, 'product' | 'serials'> & { quantity?: string } => ({ product: normalizeProduct(product), serials: [], ...(quantity === 1 ? {} : { quantity: String(quantity) }) });
+
+export type DamageGoods = Partial<Pick<DamageForm, 'product' | 'serials' | 'quantity'>>;
+/**
+ * Other goods in the form, or none yet. `ofBox`: the number that came with the box that was scanned before. It says nothing of the next product, so it goes with
+ * its own. A number that was typed stays.
+ */
+export const withGoods = (goods: DamageGoods, quantity: string, ofBox: string | null): DamageGoods => (goods.quantity === undefined && quantity === ofBox ? { ...goods, quantity: '1' } : goods);
+
 /** The serial numbers are asked for where the company uses them, and the product has them. */
-export const hasSerialNumbers = ({ product }: DamageForm, isOn: boolean): boolean => isOn && Boolean(product?.isSerialised);
+const hasSerialNumbers = ({ product }: DamageForm, isOn: boolean): boolean => isOn && Boolean(product?.isSerialised);
 
 /** What is missing or wrong, by the fields of the form. */
 export function damageProblems(form: DamageForm, serialsOn: boolean): FieldErrors {

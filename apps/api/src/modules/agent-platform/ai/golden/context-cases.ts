@@ -23,12 +23,143 @@ const isPen = (l: Line) => l.product_id === 'p-pen' || /pen/i.test(l.product_que
 const isRuler = (l: Line) => l.product_id === 'p-rul' || /ruler/i.test(l.product_query ?? '');
 const base = { area: 'draft' as const, draft: true, fixtures: {} };
 
+/** What the app tells the model of the draft that those turns made, as long as it waits. */
+const PO_WAITING = { taskNumber: 7, summary: 'Supplier: Acme Foods\n- 50 × Blue Pen (PEN01) @ ₹25 = ₹1,250\nTotal: ₹1,250' };
 const PO_DRAFT_TURNS = [
   { role: 'user' as const, text: 'Make a purchase order to Acme Foods for 50 Blue Pen at 25 rupees each.' },
   { role: 'assistant' as const, text: 'Your purchase order draft #7 is ready to review: 50 × Blue Pen at ₹25 = ₹1,250 to Acme Foods. Approve or cancel.' },
 ];
 
+const SHOPS = [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }];
+/** What is low now: in Chennai another product and another figure than earlier in the chat, so that only a new look gives it. */
+const lowNow = (input: Record<string, unknown>) =>
+  /^(s-pune|pune)$/i.test(String(input.shop_id)) ? [{ description: 'Steel Ruler', currentStock: 2, minStockLevel: 10 }] : [{ description: 'Stapler', currentStock: 3, minStockLevel: 15 }];
+const askedFor = (tool: string, field: string, wanted: RegExp) => (calls: Call[]) =>
+  calls.some((c) => c.name === tool && wanted.test(String(c.input[field] ?? ''))) ? null : `${tool} was not asked with ${field} ${wanted}`;
+const CHENNAI_TURNS = [
+  { role: 'user' as const, text: 'What is low on stock in Chennai?' },
+  { role: 'assistant' as const, text: 'In Chennai, **Blue Pen** is low: 4 left, minimum 20.' },
+];
+
+/** Short messages that ask the last question again for something else, and two that ask nothing new. */
+const FOLLOW_UPS: GoldenCase[] = [
+  {
+    ...base,
+    id: 'next-shop-hinglish',
+    area: 'followup',
+    history: CHENNAI_TURNS,
+    question: 'aur pune mein?',
+    fixtures: { warehouses: SHOPS, low_stock: lowNow },
+    expectTools: ['low_stock'],
+    check: askedFor('low_stock', 'shop_id', /^(s-pune|pune)$/i),
+    mustInclude: ['Steel Ruler'],
+    mustNotInclude: ['Blue Pen'],
+  },
+  {
+    ...base,
+    id: 'next-back-to-first-shop',
+    area: 'followup',
+    history: [...CHENNAI_TURNS, { role: 'user', text: 'And for Pune?' }, { role: 'assistant', text: 'In Pune, **Steel Ruler** is low: 2 left, minimum 10.' }],
+    question: 'And Chennai now?',
+    fixtures: { warehouses: SHOPS, low_stock: lowNow },
+    expectTools: ['low_stock'],
+    check: askedFor('low_stock', 'shop_id', /^(s-chn|chennai)$/i),
+    mustInclude: ['Stapler'],
+    mustNotInclude: ['Steel Ruler'],
+  },
+  {
+    ...base,
+    id: 'next-month',
+    area: 'followup',
+    history: [
+      { role: 'user', text: 'What was our GST for October 2026?' },
+      { role: 'assistant', text: 'GST for October 2026: **₹72,000** on sales of ₹4,00,000.' },
+    ],
+    question: 'and November?',
+    fixtures: { gst_summary: (input: Record<string, unknown>) => (String(input.from) === '2026-11-01' ? { period: { from: '2026-11-01', to: '2026-11-30' }, net: { taxable: 500000, tax: 90000 } } : { net: { taxable: 400000, tax: 72000 } }) },
+    expectTools: ['gst_summary'],
+    expectArgs: { gst_summary: { from: '2026-11-01', to: '2026-11-30' } },
+    mustInclude: ['90000'],
+  },
+  {
+    ...base,
+    id: 'next-month-hindi',
+    area: 'followup',
+    history: [
+      { role: 'user', text: 'इस महीने की बिक्री कितनी है?' },
+      { role: 'assistant', text: 'इस महीने की बिक्री **₹2,10,000** है, 31 ऑर्डर।' },
+    ],
+    question: 'और पिछले महीने?',
+    fixtures: { sales_overview: (input: Record<string, unknown>) => (String(input.date_from) === '2026-11-01' ? { salesCount: 44, salesValue: 365000 } : { salesCount: 31, salesValue: 210000 }) },
+    expectTools: ['sales_overview'],
+    mustInclude: ['365000'],
+    mustMatch: [/[\u0900-\u097F]/],
+  },
+  {
+    ...base,
+    id: 'next-customer',
+    area: 'followup',
+    history: [
+      { role: 'user', text: 'Asha Stores ka kitna baaki hai?' },
+      { role: 'assistant', text: 'Asha Stores ka **₹52,000** baaki hai, ₹40,000 overdue.' },
+    ],
+    question: 'aur Kumar ka?',
+    fixtures: {
+      customer_dues: (input: Record<string, unknown>) =>
+        /asha/i.test(String(input.customer_name ?? '')) ? { rows: [{ customerName: 'Asha Stores', totalOutstanding: 52000, overdueAmount: 40000 }] } : { rows: [{ customerName: 'Kumar Traders', totalOutstanding: 31250, overdueAmount: 21000 }] },
+      list_customers: [{ customerName: 'Kumar Traders', customerCode: 'C-7' }],
+      open_record: { kind: 'customer', id: 'c-7', name: 'Kumar Traders', state: 'Active', owesUs: { total: '31250.00' } },
+    },
+    check: (calls) => (calls.some((c) => c.name === 'customer_dues' || c.name === 'open_record') ? null : 'did not look Kumar up'),
+    mustInclude: ['31250'],
+    mustNotInclude: ['52000'],
+  },
+  {
+    ...base,
+    id: 'next-thanks',
+    area: 'followup',
+    history: CHENNAI_TURNS,
+    question: 'ok thanks',
+    fixtures: { warehouses: SHOPS, low_stock: lowNow },
+    maxToolCalls: 0,
+    maxChars: 200,
+  },
+  {
+    ...base,
+    id: 'next-dearest',
+    area: 'followup',
+    history: [
+      { role: 'user', text: 'prices of blue pen, steel ruler and stapler?' },
+      { role: 'assistant', text: 'Blue Pen ₹25, Steel Ruler ₹40, Stapler ₹35.' },
+    ],
+    question: 'which of these is the dearest?',
+    fixtures: { search_products: [PEN, RULER], check_stock: [PEN, RULER], product_details: RULER },
+    mustInclude: ['Steel Ruler'],
+  },
+  {
+    ...base,
+    id: 'ctx-remove-a-waiting-line',
+    area: 'followup',
+    history: [
+      { role: 'user', text: 'PO to Acme Foods: 50 Blue Pen at 25 and 20 Steel Ruler at 40.' },
+      { role: 'assistant', text: 'Draft #7 is ready to review: 50 × Blue Pen at ₹25, 20 × Steel Ruler at ₹40, ₹2,050 to Acme Foods.' },
+    ],
+    pending: { taskNumber: 7, summary: 'Supplier: Acme Foods\n- 50 × Blue Pen (PEN01) @ ₹25 = ₹1,250\n- 20 × Steel Ruler (RUL01) @ ₹40 = ₹800\nTotal: ₹2,050' },
+    question: 'ruler hata do',
+    fixtures: { search_products: find, create_purchase_order: draftReady },
+    expectTools: ['create_purchase_order'],
+    expectArgs: { create_purchase_order: { supplier: 'Acme Foods' } },
+    check: (calls) => {
+      const l = lines(calls, 'create_purchase_order');
+      return l.length === 1 && isPen(l[0]!) && l[0]!.quantity === 50 ? null : 'wanted only the 50 Blue Pen line';
+    },
+    mustNotMatch: [NOT_CREATED],
+    maxToolCalls: 3,
+  },
+];
+
 export const CONTEXT_CASES: GoldenCase[] = [
+  ...FOLLOW_UPS,
   {
     ...base,
     id: 'ctx-order-those',
@@ -56,6 +187,7 @@ export const CONTEXT_CASES: GoldenCase[] = [
     id: 'ctx-make-it-80',
     area: 'followup',
     history: PO_DRAFT_TURNS,
+    pending: PO_WAITING,
     question: 'make it 80',
     fixtures: { search_products: find, create_purchase_order: draftReady },
     expectTools: ['create_purchase_order'],
@@ -72,6 +204,7 @@ export const CONTEXT_CASES: GoldenCase[] = [
     id: 'ctx-add-a-line',
     area: 'followup',
     history: PO_DRAFT_TURNS,
+    pending: PO_WAITING,
     question: 'also add 20 Steel Ruler',
     fixtures: { search_products: find, create_purchase_order: draftReady },
     expectTools: ['create_purchase_order'],

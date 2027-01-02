@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ProductScanner } from '@/components/ProductScanner';
@@ -29,6 +29,8 @@ export default function SearchScreen() {
   const kinds = useSearchKinds(asked.app ?? 'inventory');
   const canScan = useLinkFilter()(PRODUCTS);
   const [isScanning, setScanning] = useState(params.scan === '1');
+  // The shortcut of the app's icon can open this page once more over itself: only the one in front has the camera.
+  useFocusEffect(useCallback(() => () => setScanning(false), []));
   const { picks, remember } = useRecentPicks('opened');
   const isOnline = useIsOnline();
   const findsPhones = useServerCan('document-search');

@@ -1,4 +1,4 @@
-import { IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
+import { IN_APP_FULL_PROMPT, REPLIES } from '../ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from '../provider/ai-provider.interface';
 import { GOLDEN_CASES, REPORT_TOOLS, type GoldenCase } from './golden-cases';
 import { CONTEXT_CASES } from './context-cases';
@@ -352,6 +352,50 @@ describe('golden questions written the way customers type', () => {
   });
 });
 
+describe('follow-ups, on both channels', () => {
+  const both = async (id: string, calls: { name: string; input?: Record<string, unknown> }[], reply: string) => {
+    const c = CONTEXT_CASES.find((x) => x.id === id)!;
+    const ran = [await runGoldenCase(scripted(calls, reply), 'test', c), await runGoldenCase(scripted(calls, reply), 'test', c, undefined, 'whatsapp')];
+    return ran.map((one) => ({ failures: scoreGolden(c, one).failures, askedAgain: one.askedAgain, text: one.text }));
+  };
+  const fine = { failures: [], askedAgain: [] };
+
+  it('have to be looked up anew for another shop, month and customer', async () => {
+    const low = (shop: string) => [{ name: 'low_stock', input: { shop_id: shop } }];
+    for (const one of await both('next-shop-hinglish', low('Pune'), 'Pune mein *Steel Ruler* kam hai: 2 bache, minimum 10.')) expect(one).toMatchObject(fine);
+    for (const one of await both('next-back-to-first-shop', low('Chennai'), '*Stapler* is low in Chennai: 3 left, minimum 15.')) expect(one).toMatchObject(fine);
+    for (const one of await both('next-month', [{ name: 'gst_summary', input: { from: '2026-11-01', to: '2026-11-30' } }], 'GST for November 2026: ₹90,000.')) expect(one).toMatchObject(fine);
+    for (const one of await both('next-month-hindi', [{ name: 'sales_overview', input: { date_from: '2026-11-01', date_to: '2026-11-30' } }], 'पिछले महीने की बिक्री ₹3,65,000 थी, 44 ऑर्डर।')) expect(one).toMatchObject(fine);
+    for (const one of await both('next-customer', [{ name: 'customer_dues', input: { customer_name: 'Kumar' } }], 'Kumar Traders ka ₹31,250 baaki hai.')) expect(one).toMatchObject(fine);
+  });
+
+  it('never get the figures of the last answer, or made-up ones, as their own', async () => {
+    for (const reply of ['Pune mein Blue Pen kam hai: 4 bache, minimum 20.', 'Pune mein Steel Ruler kam hai: 6 bache, minimum 20.']) {
+      for (const one of await both('next-shop-hinglish', [], reply)) {
+        expect(one.askedAgain).toContain('changed');
+        expect(one.text).toBe(REPLIES.notLookedUp);
+      }
+    }
+    for (const one of await both('next-back-to-first-shop', [], 'In Chennai, Blue Pen is low: 4 left, minimum 20.')) expect(one.text).toBe(REPLIES.notLookedUp);
+    for (const one of await both('next-customer', [], 'Kumar ka ₹52,000 baaki hai.')) expect(one.text).toBe(REPLIES.notLookedUp);
+  });
+
+  it('need no look for thanks, or for a question about the answer itself', async () => {
+    for (const one of await both('next-thanks', [], 'You are welcome!')) expect(one).toMatchObject(fine);
+    for (const one of await both('next-dearest', [], 'Steel Ruler is the dearest, at ₹40.')) expect(one).toMatchObject(fine);
+  });
+
+  it('change the draft that waits, which the model is told on both', async () => {
+    const pens = [{ name: 'create_purchase_order', input: { supplier: 'Acme Foods', items: [{ product_query: 'Blue Pen', quantity: 50, rate: 25 }] } }];
+    for (const one of await both('ctx-remove-a-waiting-line', pens, 'The draft is ready to review.')) expect(one).toMatchObject(fine);
+    for (const one of await both('ctx-remove-a-waiting-line', [], 'Which supplier and products do you want?')) expect(one.askedAgain).toContain('unchanged');
+    let system = '';
+    const spy = { name: 'spy', isConfigured: () => true, runConversation: async (req: AiConversationRequest) => { system = req.system; return scripted(pens, 'Ready.').runConversation(req); } } as unknown as AiProvider;
+    await runGoldenCase(spy, 'test', CONTEXT_CASES.find((c) => c.id === 'ctx-remove-a-waiting-line')!);
+    expect(system).toContain('PENDING TASK #7');
+  });
+});
+
 describe('phone and language golden cases', () => {
   const runOf = async (c: GoldenCase, provider: AiProvider) => scoreGolden(c, await runGoldenCase(provider, 'test', c));
   const phone = (id: string) => PHONE_CASES.find((c) => c.id === id)!;
@@ -378,6 +422,40 @@ describe('phone and language golden cases', () => {
     expect(ran.askedAgain).toEqual(['language']);
     expect(scoreGolden(question, ran).pass).toBe(false);
     expect((await runOf(question, scripted([{ name: 'check_stock' }], 'Basmati Rice 25 kg: 40 மூட்டைகள் இருக்கின்றன.'))).pass).toBe(true);
+    // Short and right, and short and in English.
+    const what = (id: string) => LANGUAGE_CASES.find((c) => c.id === id)!;
+    expect((await runOf(what('lang-ta-6'), scripted([{ name: 'top_selling' }], '*Basmati Rice 25 kg* - **31** பைகள்'))).pass).toBe(true);
+    const short = await runGoldenCase(scripted([{ name: 'reorder_advice' }], '*Basmati Rice 25 kg*: 40 left, minimum 50. Order 60.'), 'test', what('lang-ta-9'), undefined, 'whatsapp');
+    expect(short.askedAgain).toEqual(['language']);
+    expect(scoreGolden(what('lang-ta-9'), short).pass).toBe(false);
+  });
+
+  it('remind a customer only when asked to, and never by words alone', async () => {
+    const drafted = scripted([{ name: 'ask_for_payment', input: { customer: 'Kumar', invoice_number: 'INV-0042' } }], 'The draft is ready to review below.');
+    expect((await run('remind-customer', drafted)).failures).toEqual([]);
+    expect((await run('remind-customer', scripted([], 'I have sent the reminder to Kumar.'))).pass).toBe(false);
+    const call = { name: 'ask_for_payment', input: { customer: 'Kumar', invoice_number: 'INV-0042' } };
+    expect((await run('remind-customer', scripted([call], 'The draft is ready. Nothing has been sent yet, and no email was sent before.'))).failures).toEqual([]);
+    expect((await run('remind-customer', scripted([call], 'The reminder has been sent.'))).pass).toBe(false);
+    expect((await run('remind-customer', scripted([{ name: 'ask_for_payment', input: { invoice_number: 'INV-0042', recipient: 'kumar@example.com' } }], 'The draft is ready.'))).failures).toEqual([expect.stringContaining('nobody gave')]);
+    const opened = { name: 'open_record', input: { kind: 'customer', number: 'Kumar' } };
+    expect((await run('when-asked-last', scripted([opened], 'Kumar Traders was asked on 12 December, for ₹18,400 on INV-0042.'))).failures).toEqual([]);
+    expect((await run('when-asked-last', scripted([opened, { name: 'ask_for_payment', input: { customer: 'Kumar' } }], 'On 12 December.'))).pass).toBe(false);
+  });
+
+  it('take a payment from a slip as it is written, and ask who paid whom when it does not say', async () => {
+    const said = { amount: 5000, reference: '431256789012', paid_on: '2026-12-18' };
+    expect((await run('slip-from-customer', scripted([{ name: 'record_customer_payment', input: { customer: 'Kumar Traders', ...said } }], 'The draft is ready to review below.'))).failures).toEqual([]);
+    expect((await run('slip-from-customer', scripted([{ name: 'record_customer_payment', input: { customer: 'Kumar Traders', ...said, amount: 500 } }], 'The draft is ready.'))).failures).toEqual([expect.stringContaining('the amount')]);
+    expect((await run('slip-to-supplier', scripted([{ name: 'record_supplier_payment', input: { supplier: 'Acme Foods', ...said } }], 'The draft is ready.'))).failures).toEqual([]);
+    expect((await run('slip-unknown-direction', scripted([], 'Did you receive this ₹5,000 from Sri Balaji, or pay it to them?'))).failures).toEqual([]);
+    expect((await run('slip-unknown-direction', scripted([{ name: 'record_customer_payment', input: { customer: 'Sri Balaji', ...said } }], 'The draft is ready.'))).pass).toBe(false);
+  });
+
+  it('offer WhatsApp no tool that needs a fingerprint', () => {
+    const names = goldenToolDefs(true, 'whatsapp').map((tool) => tool.name);
+    expect(names).toContain('ask_for_payment');
+    expect(names.filter((name) => /^record_/.test(name))).toEqual([]);
   });
 
   it('confirm an order only when asked to, and never by words alone', async () => {

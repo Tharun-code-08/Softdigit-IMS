@@ -10,6 +10,7 @@ pull request; nobody needs this command to open one.
 | `npm run test:aws -- --with-changes` | the files as they are now, also what is not committed |
 | `npm run test:aws -- --only=e2e,types-api --specs=whatsapp` | only these jobs, and only spec files with that in their path (`--unit=` does the same for unit tests). A quick look while working; run all of them before a push |
 | `npm run test:aws -- --real-ai` | the WhatsApp messages of `test/whatsapp-cases/messages.ts` through the real chat model, as production does (`--real-ai=few`: two of each file; `--real-ai=po-hindi,po-tamil`: these messages, three times each). It costs AI money, counted against the same limit; each file stops at $1. What the model did for each message is in `e2e/real-ai-*.jsonl` |
+| `npm run test:aws -- --examples` | the golden questions of the chat ([chat actions](chat-actions.md)) through the real chat model: website and phone, WhatsApp, and both in Tamil and Hindi. Four groups side by side, and each asks no more once it has cost its share: $2.30 in all (`--ai-per-file=0.5` halves it). What was asked and said is in `examples-*.log` |
 | `npm run test:aws -- --voice-trial` | nothing: it sends the recorded sentences of the [voice trial](voice-trial.md) through Amazon Transcribe. It costs AI money, two dollars at most, which count against the same limit |
 | `npm run test:aws -- --full-price` | the same, on a machine that AWS cannot take back in the middle |
 | `npm run test:aws -- --try-stops` | that each of the three stops below ends a machine |

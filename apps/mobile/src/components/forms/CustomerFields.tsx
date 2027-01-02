@@ -1,11 +1,13 @@
 import { CompanyFields } from '@/components/CompanyFields';
 import { FormSection } from '@/components/FormSection';
 import type { FormPart } from '@/components/forms/form-part';
+import { GstinCheck } from '@/components/forms/GstinCheck';
 import { MarkedGroup, StateField, TextField, YesNoField } from '@/components/kit/Fields';
 import { ShopChips } from '@/components/ShopChips';
 import { Subtitle } from '@/components/ui';
 import type { CompanyField, StoredFields } from '@/lib/company-fields';
 import type { CustomerEntry } from '@/lib/customer-form';
+import { addressFrom, nameFrom, panFrom } from '@/lib/gstin';
 
 /** The fields of a customer. The credit limit stays on the website, as it needs a credit controller. */
 export function CustomerFields({ form, own, stored, shops = [], isChange = false, isWalkIn = false }: {
@@ -36,6 +38,7 @@ export function CustomerFields({ form, own, stored, shops = [], isChange = false
 
       <FormSection title="Tax">
         <TextField label="GSTIN" {...field('taxId')} autoCapitalize="characters" autoCorrect={false} maxLength={15} hint="For a registered business. It decides CGST + SGST or IGST." />
+        <GstinCheck gstin={values.taxId} disabled={locked} onUse={(found) => form.set(({ customerName, pan }) => ({ ...addressFrom(found), customerName: nameFrom(found, customerName), pan: panFrom(found, pan) }))} />
         <TextField label="PAN" {...field('pan')} autoCapitalize="characters" autoCorrect={false} maxLength={10} />
       </FormSection>
 

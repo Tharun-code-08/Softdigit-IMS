@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { closingList } from '@/contracts/books';
 import { useInFront } from '@/hooks/use-in-front';
 import type { Shift } from '@/hooks/use-pos';
+import { checked } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { rereadRecord } from '@/lib/kit/reread';
 import type { CountBody } from '@/lib/pos/cash-count';
@@ -25,6 +27,8 @@ export type Closing = {
   cashSales: string;
   /** Cash handed back for returns that day; already taken off `expectedCash`. */
   cashRefunds?: string;
+  /** Cash expenses, and suppliers that were paid from the drawer; already taken off `expectedCash`. */
+  cashExpenses?: string;
   expectedCash: string;
   actualCash: string | null;
   variance: string;
@@ -44,7 +48,9 @@ export type DaySummary = {
 };
 
 async function readDays(shopId: string): Promise<Closing[]> {
-  const rows = unwrapData<Closing[]>((await api.get('/store-closings', { params: { shop_id: shopId } })).data);
+  const { data } = await api.get('/store-closings', { params: { shop_id: shopId } });
+  checked(closingList, data);
+  const rows = unwrapData<Closing[]>(data);
   return Array.isArray(rows) ? rows : [];
 }
 

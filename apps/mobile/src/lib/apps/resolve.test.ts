@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkOf, PHONE_APPS, phoneApp, type PhoneLink } from './manifest';
-import { isClosedToAll, linkVisible, mayCreate, otherApps, redirectFrom, startApp, usableApps } from './resolve';
+import { isClosedToAll, linkVisible, mayCreate, otherApps, redirectFrom, startApp, usableApps, type LinkContext } from './resolve';
 
 const link = (extra: Partial<PhoneLink> = {}): PhoneLink => ({ id: 'x', label: 'X', icon: 'cube-outline', route: '/x' as never, ...extra });
 const ctx = (extra: Partial<Parameters<typeof linkVisible>[1]> = {}) => ({ config: null, can: () => true, ...extra });
@@ -145,6 +145,21 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect([may('shop:write'), may('billing:write'), may('shop:read'), may()]).toEqual([true, true, false, false]);
     expect(mayCreate(bill, ctx({ config: { modules: { invoices: { usable: false } } } }))).toBe(false);
     expect(mayCreate(link({ permission: 'shop:read' }), ctx())).toBe(false);
+  });
+
+  it('shows cash expenses to whoever may save one, and only with a server that knows them', () => {
+    const expenses = linkOf('cash-expenses')!;
+    const now = (rights: string[], accounting?: { usable: boolean; blockedBy?: string | null }, serverCan: string[] = ['cash-expense']) => ctx({ config: { modules: accounting ? { accounting } : {}, serverCan }, can: (p) => rights.includes(p) });
+    const both = (context: LinkContext) => [linkVisible(expenses, context), mayCreate(expenses, context)];
+    // The settings call accounting closed for somebody without the right to read the books.
+    const unread = { usable: false, blockedBy: 'permission' };
+    expect([both(now(['shop:write'], unread)), both(now(['billing:write'], unread)), both(now(['billing:write'], { usable: true }))]).toEqual([[true, true], [true, true], [true, true]]);
+    expect(both(now(['shop:read', 'accounting:read'], { usable: true }))).toEqual([false, false]);
+    for (const blockedBy of ['config', 'plan']) expect(both(now(['shop:write'], { usable: false, blockedBy }))).toEqual([false, false]);
+    expect([both(now(['shop:write'], { usable: true }, [])), both(ctx({ config: null }))]).toEqual([[false, false], [false, false]]);
+    // The accounts to choose from come with the supplier bills: without those the list stays, and nothing new can be made.
+    const bills = (blockedBy: string) => both(ctx({ config: { modules: { 'supplier-bills': { usable: false, blockedBy } }, serverCan: ['cash-expense'] } }));
+    expect([bills('config'), bills('permission')]).toEqual([[true, false], [true, true]]);
   });
 
   it('gives every link a unique id within its app', () => {

@@ -7,7 +7,7 @@ import { addQuantity } from '@/lib/scan-add';
 import { colors, radius, spacing, typography } from '@/theme';
 
 /** The line that was scanned last, over the camera: of many equal pieces one is scanned, and the number typed. */
-export function ScannedLine({ label, count, quantity, rest, note, onChange, onAllCame, onTyping }: {
+export function ScannedLine({ label, count, quantity, rest, note, fieldLabel = `Received quantity of ${label}`, onChange, onAllCame, onTyping }: {
   label: string;
   /** "12 of 24 BAG" */
   count: string;
@@ -16,6 +16,8 @@ export function ScannedLine({ label, count, quantity, rest, note, onChange, onAl
   rest?: number;
   /** What it still needs, or why the number cannot be right. */
   note?: string | null;
+  /** The name of the number for a screen reader, where nothing is received. */
+  fieldLabel?: string;
   onChange: (quantity: string) => void;
   /** Left out where nobody knows how many are to come. */
   onAllCame?: () => void;
@@ -53,7 +55,7 @@ export function ScannedLine({ label, count, quantity, rest, note, onChange, onAl
             onChangeText={onChange}
             onFocus={() => onTyping(true)}
             onBlur={() => onTyping(false)}
-            accessibilityLabel={`Received quantity of ${label}`}
+            accessibilityLabel={fieldLabel}
           />
         </View>
         <Step icon="add" name={`One more of ${label}`} isOff={rest !== undefined && rest < 1} onPress={() => step(1)} />

@@ -53,7 +53,7 @@ export class RecordReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'open_record',
       description:
-        'Opens ONE record and gives its state, dates, lines, what is still to come, to ship or to pay and how late it is, and the documents that belong to it. Use it for the record whose page the person is on (its kind and id), ' +
+        'Opens ONE record and gives its state, dates, lines, what is still to come, to ship or to pay and how late it is, when a customer was last asked to pay, and the documents that belong to it. Use it for the record whose page the person is on (its kind and id), ' +
         'and for one they name: "what is on PO 12?", "is INV-0042 paid?", "which bills belong to GR-7?". The figures in it are worked out already: never work them out yourself. ' +
         'When it gives `clarify`, ask the person that; when it gives `problem`, tell them that and nothing more.',
       inputSchema: {
@@ -103,7 +103,7 @@ export class RecordReadToolsService implements OnModuleInit {
       TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await this.resolver.resolve({ shopId: user.shopId ?? null })),
     ]);
     const rules = { config, flags };
-    return { ...rules, readerOf: (kind) => (this.closedTo(user, kind, rules) ? null : asReader(user, kind)), seesPayments: this.modules.isEnabledInConfig('payments', config) };
+    return { ...rules, readerOf: (kind) => (this.closedTo(user, kind, rules) ? null : asReader(user, kind)), seesPayments: this.modules.isEnabledInConfig('payments', config), seesRequests: holdsPermission(user.permissions, 'accounting:read') && this.modules.isEnabledInConfig('accounting', config) };
   }
 
   /** Why this person may open no record of a kind at all, or null when they may. Nothing about a single record is in it. */

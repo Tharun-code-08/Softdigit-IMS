@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
+import { CountNotes } from '@/components/CountNotes';
 import { UnsentStep } from '@/components/crm/UnsentStep';
 import { HeadedList } from '@/components/kit/HeadedList';
 import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
@@ -13,11 +14,13 @@ import { Button, Muted, Screen } from '@/components/ui';
 import { useUnsentSteps } from '@/hooks/use-crm-steps';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
+import { useWaitingCounts } from '@/hooks/use-waiting-counts';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useShops } from '@/hooks/use-shops';
 import { useWaitingWork } from '@/hooks/use-waiting-work';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { openNumbers, waitingWords, type CountEntry } from '@/lib/count-sheet';
 import { crmSteps, sendStepAgain } from '@/lib/crm/send-steps';
 import { stepTitle, type Step } from '@/lib/crm/steps';
 import { useIsOnline } from '@/lib/network';
@@ -37,7 +40,7 @@ const NO_COMPANY = 'Saved by an earlier version for a shop that is not in this c
 const documentPage = (row: OfflineOperation, id: string) => `${row.path}/${id}` as Href;
 
 /**
- * "Not sent yet": the receipts and issues that were entered on this phone, and what was done in the CRM. What waits, what was refused, and the
+ * "Not sent yet": the receipts and issues that were entered on this phone, the numbers of stock counts, and what was done in the CRM. What waits, what was refused, and the
  * documents that have been sent lately. Work of another kind (lib/waiting-work) is counted on top, with the way to its own page. Above it all stands what
  * the phone has for work without a signal.
  */
@@ -47,21 +50,22 @@ export default function NotSentYetScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const documents = useQueuedDocuments();
   const steps = useUnsentSteps();
+  const counts = useWaitingCounts();
   const waiting = useWaitingWork();
   const rows = documents.data ?? [];
   const { shops } = useShopScope();
   // A shop that the person may not act in any more is named too. The server is asked only for that.
   const { data: listed } = useShops({ enabled: online && rows.some(({ shopId }) => !shops.some(({ id }) => id === shopId)) });
-  const lines = notSentLines(rows, steps.data ?? []);
-  // With only one of the two known, a list that is empty would say too much.
-  const isKnown = lines.length > 0 || (documents.data !== undefined && steps.data !== undefined);
-  const hasFailed = documents.isError || steps.isError;
+  const lines = notSentLines(rows, steps.data ?? [], counts.data ?? []);
+  // With only some of them known, a list that is empty would say too much.
+  const isKnown = lines.length > 0 || (documents.data !== undefined && steps.data !== undefined && counts.data !== undefined);
+  const hasFailed = documents.isError || steps.isError || counts.isError;
   const reading = {
     data: isKnown ? lines : undefined,
     isError: hasFailed,
     isRefetchError: hasFailed && isKnown,
-    error: documents.error ?? steps.error,
-    refetch: () => Promise.all([documents.refetch(), steps.refetch()]),
+    error: documents.error ?? steps.error ?? counts.error,
+    refetch: () => Promise.all([documents.refetch(), steps.refetch(), counts.refetch()]),
   };
   const list = useWholeList(reading, lines, ({ id }) => id);
   // Its pages are closed then, and nothing of it is sent.
@@ -152,9 +156,25 @@ export default function NotSentYetScreen() {
     );
   }
 
+  function renderCount(entry: CountEntry) {
+    const { countId, number, title } = entry;
+    const waiting = openNumbers(entry).length;
+    return (
+      <Section>
+        <Words tone="strong">{`${number} · ${title}`}</Words>
+        {waiting > 0 ? <Words tone="muted">{waitingWords(waiting)}</Words> : null}
+        <CountNotes entry={entry} />
+        <Buttons>
+          <Button label="Open the count" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open the count ${number}`} onPress={() => router.push(`/stock-count/${countId}` as Href)} />
+        </Buttons>
+      </Section>
+    );
+  }
+
   function renderLine(line: NotSentLine) {
     if (line.kind === 'title') return <SectionHeader title={line.id} />;
     if (line.kind === 'document') return renderDocument(line.row);
+    if (line.kind === 'count') return renderCount(line.entry);
     const { step } = line;
     return <UnsentStep step={step} isClosed={isCrmClosed} canSend={online} isBusy={isBusy} isSending={busy === step.id} onSendAgain={() => void run(step.id, () => sendStepAgain(step.id))} onDelete={() => void removeStep(step)} />;
   }

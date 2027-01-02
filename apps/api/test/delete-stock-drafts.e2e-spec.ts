@@ -15,13 +15,14 @@ type Request = Row & { approvalId: string | null; items: { orderedQuantity: stri
 
 const PASSWORD = 'E2eUser@123';
 
-/** A wrong damage report or transfer can be taken away while it is a draft: nothing has left the stock yet. */
-describe('Deleting drafts of damage reports and transfers (e2e)', () => {
+/** A wrong damage report or transfer can be put right while it is a draft: nothing has left the stock yet. */
+describe('Changing and deleting drafts of damage reports and transfers (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let ctx: WorkflowContext;
   let owner: Api;
   let productId: string;
+  let otherProduct: string;
   let secondShop: string;
   jest.setTimeout(180_000);
 
@@ -47,9 +48,12 @@ describe('Deleting drafts of damage reports and transfers (e2e)', () => {
     ctx = await seedWorkflowMasterData(app);
     owner = authed(app, ctx.token);
     const code = uniqueCode('DSD');
-    productId = ok<Row>(
-      await owner.post('/api/v1/products').send({ productCode: code, description: code, uom: 'PCS', category: 'e2e', purchasePrice: 10, sellingPrice: 15, gstRate: 0, plants: [{ shopId: ctx.shopId, openingStock: 9 }] }),
-    ).id;
+    const product = async (productCode: string) =>
+      ok<Row>(
+        await owner.post('/api/v1/products').send({ productCode, description: productCode, uom: 'PCS', category: 'e2e', purchasePrice: 10, sellingPrice: 15, gstRate: 0, plants: [{ shopId: ctx.shopId, openingStock: 30 }] }),
+      ).id;
+    productId = await product(code);
+    otherProduct = await product(uniqueCode('DSD'));
     secondShop = ok<Row>(
       await owner.post('/api/v1/shops').send({ shopNumber: code.slice(0, 20), shopName: `Second ${code}`, address: 'B Street', contactPerson: 'Lead', mobile: '+919000000004', email: `${code.toLowerCase()}@e2e.local` }),
     ).id;
@@ -84,6 +88,35 @@ describe('Deleting drafts of damage reports and transfers (e2e)', () => {
     }
     const told = await asSystem(() => prisma.auditLog.findMany({ where: { companyId: ctx.companyId, action: 'DELETE', entityType: { in: ['DAMAGED_STOCK', 'STOCK_TRANSFER'] } } }));
     expect(told.map((row) => row.entityType).sort()).toEqual(['DAMAGED_STOCK', 'STOCK_TRANSFER']);
+  });
+
+  it('changes a draft as the phone does, with only what is another, and leaves a posted one', async () => {
+    if (!E2E_DB_ENABLED) return;
+    type Report = Row & { damageDate: string; productId: string; damagedQuantity: string; reason: string; remarks: string | null; serialNumbers: string[] };
+    const draft = await report();
+    const change = (id: string, body: object) => owner.patch(`/api/v1/damaged-stock/${id}`).send(body);
+    expect(ok<Report>(await change(draft.id, { damagedQuantity: 3, serialNumbers: ['S1', 'S2', 'S3'], remarks: 'Back room' }))).toMatchObject({ damagedQuantity: '3', reason: 'broken', remarks: 'Back room', serialNumbers: ['S1', 'S2', 'S3'] });
+    // The serial numbers go with the product that they were of.
+    expect(ok<Report>(await change(draft.id, { productId: otherProduct, damagedQuantity: 1, serialNumbers: [] }))).toMatchObject({ productId: otherProduct, serialNumbers: [], remarks: 'Back room' });
+    expect((await change(draft.id, { damagedQuantity: 100_000 })).status).toBeGreaterThanOrEqual(400);
+
+    const posted = await report();
+    ok(await owner.post(`/api/v1/damaged-stock/${posted.id}/post`).send({}));
+    expect((await change(posted.id, { damagedQuantity: 1 })).status).toBe(400);
+    // At the same moment: whoever comes second finds it posted, or the change is posted with it.
+    const both = await report();
+    const before = await onHand();
+    const [changed, out] = await Promise.all([change(both.id, { damagedQuantity: 1 }), owner.post(`/api/v1/damaged-stock/${both.id}/post`).send({})]);
+    expect(out.status).toBeLessThan(300);
+    expect(changed.status < 300 || changed.status === 400).toBe(true);
+    const now = ok<Report>(await owner.get(`/api/v1/damaged-stock/${both.id}`));
+    expect([now.status, before - (await onHand())]).toEqual(['POSTED', Number(now.damagedQuantity)]);
+    // Two changes at the same moment: neither writes back what the other has changed.
+    const shared = await report();
+    const dayBefore = new Date(Date.parse(todayDateString()) - 86_400_000).toISOString().slice(0, 10);
+    for (const res of await Promise.all([change(shared.id, { damageDate: dayBefore }), change(shared.id, { remarks: 'Wet' })])) ok(res);
+    const after = ok<Report>(await owner.get(`/api/v1/damaged-stock/${shared.id}`));
+    expect([after.damageDate.slice(0, 10), after.remarks]).toEqual([dayBefore, 'Wet']);
   });
 
   it('makes a damage report once for a key, and anew when its draft was deleted since', async () => {

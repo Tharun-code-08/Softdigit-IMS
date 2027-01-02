@@ -50,6 +50,13 @@ describe('General ledger in pages (e2e)', () => {
     await read({ accountId: accounts.office_rent, cursor: whole.lines[0].entryId, take: 2 }, 400);
     await read({ take: 101 }, 400);
 
+    // Emptied, and on the next day nothing moves: the trial balance has the account only when it is asked for.
+    const day = (days: number) => new Date(Date.parse(`${today.slice(0, 10)}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const back = unwrap<{ id: string }>((await api.post('/api/v1/accounting/journal-entries').send({ postingDate: today, lines: [{ accountId: accounts.cash, credit: 414.75, shopId: ctx.shopId }, { accountId: accounts.office_rent, debit: 414.75, shopId: ctx.shopId }] }).expect(201)).body);
+    await api.post(`/api/v1/accounting/journal-entries/${back.id}/submit`).send({}).expect(201);
+    const cashIn = async (query: object) => unwrap<{ rows: { accountId: string }[] }>((await api.get('/api/v1/accounting/reports/trial-balance').query({ from: day(1), to: day(1), ...query }).expect(200)).body).rows.some(({ accountId }) => accountId === accounts.cash);
+    expect([await cashIn({}), await cashIn({ cashAtZero: false }), await cashIn({ cashAtZero: true })]).toEqual([false, false, true]);
+
     // Another company does not find the account.
     const other = await seedWorkflowMasterData(app);
     await activateBooks(app, other);

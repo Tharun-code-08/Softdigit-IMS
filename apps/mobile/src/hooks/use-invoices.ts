@@ -31,10 +31,17 @@ export type Invoice = {
   balance: number;
   discountAmount?: number;
   taxAmount?: number;
+  /** The kinds of its tax. None on an older bill. */
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  cess?: number;
+  /** The GST code of the state that it was supplied to. */
+  placeOfSupply?: string | null;
   currency?: string | null;
   remarks?: string | null;
   salesOrderId?: string | null;
-  customer?: { id: string; customerCode?: string; customerName: string; email?: string | null; phone?: string | null } | null;
+  customer?: { id: string; customerCode?: string; customerName: string; email?: string | null; phone?: string | null; /** Their number of today: the bill keeps none of its own. */ taxId?: string | null } | null;
   /** A walk-in sale's buyer: their name and, if given, mobile number. */
   walkInName?: string | null;
   walkInPhone?: string | null;
@@ -97,6 +104,11 @@ function toInvoice(raw: unknown): Invoice {
     updatedAt: r.updatedAt ?? undefined,
     discountAmount: num(r.discountAmount),
     taxAmount: num(r.taxAmount),
+    cgst: num(r.totalCgst),
+    sgst: num(r.totalSgst),
+    igst: num(r.totalIgst),
+    cess: num(r.totalCess),
+    placeOfSupply: r.placeOfSupply ?? null,
     currency: r.currency ?? null,
     remarks: r.remarks ?? null,
     salesOrderId: r.salesOrderId ?? null,
@@ -177,5 +189,8 @@ export function useInvoice(id: string) {
 type Headers = Record<string, string>;
 /** The steps on a bill, for hooks/use-step. An email goes to the customer's own address, with the PDF. */
 export const emailInvoice = (id: string, headers: Headers) => api.post(`/invoices/${id}/send`, undefined, { headers });
+/** Asks the GST portal for its number once more. The answer comes later, and stands on the bill then. */
+export const askPortalAgain = ({ id, isDebitNote }: Pick<Invoice, 'id' | 'isDebitNote'>, headers: Headers) =>
+  api.post('/accounting/einvoices/generate', { documentType: isDebitNote ? 'DEBIT_NOTE' : 'INVOICE', documentId: id }, { headers });
 /** One that nothing was paid or credited on. It stays in the list with its number. */
 export const voidInvoice = (id: string, reason: string, headers: Headers) => api.post(`/invoices/${id}/void`, { reason }, { headers });

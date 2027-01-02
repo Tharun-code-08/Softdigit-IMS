@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useInFront } from '@/hooks/use-in-front';
+import { mrKeys } from '@/hooks/use-material-requests';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
@@ -27,6 +28,8 @@ export type StockTransfer = {
   /** Only on a transfer that was read by itself. */
   fromStorageLocation?: PlaceRef | null;
   toStorageLocation?: PlaceRef | null;
+  /** The material request it was made from. */
+  materialRequestId?: string | null;
   itemCount?: number;
   postedAt?: string | null;
   createdAt?: string | null;
@@ -55,6 +58,7 @@ function toTransfer(raw: unknown): StockTransfer {
     toShop: (r.toShop as ShopRef) ?? null,
     fromStorageLocation: (r.fromStorageLocation as PlaceRef) ?? null,
     toStorageLocation: (r.toStorageLocation as PlaceRef) ?? null,
+    materialRequestId: (r.materialRequestId as string) ?? null,
     itemCount: r.itemCount != null ? num(r.itemCount) : undefined,
     postedAt: (r.postedAt as string) ?? null,
     createdAt: (r.createdAt as string) ?? null,
@@ -102,10 +106,13 @@ export const postStockTransfer = async (body: StockTransferBody, key: string): P
 /** Moves the stock, for hooks/use-step. */
 export const moveStockTransfer = (id: string, headers: Record<string, string>) => api.post(`/stock-transfers/${id}/post`, undefined, { headers });
 
-/** After a transfer was made or posted: the lists, the stock in both shops and the figures of Home. The page of the transfer reads itself. */
+/** Only for a server that can (`delete-stock-drafts`). */
+export const deleteStockTransfer = (id: string, headers: Record<string, string>) => api.delete(`/stock-transfers/${id}`, { headers });
+
+/** After a transfer was made, posted or deleted: the lists, the stock in both shops, the request it was made from and the figures of Home. The page of the transfer reads itself. */
 export function useRefreshStockTransfers(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [transferKeys.lists(), productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [transferKeys.lists(), mrKeys.all, productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

@@ -161,7 +161,7 @@ function ChangeForm({ supplier }: { supplier: Supplier }) {
 
   function save() {
     const { values, opened } = form;
-    void form.submit({ ...supplierProblems(values), ...companyProblems(company, 'suppliers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: supplier.customFields ?? null }) });
+    void form.submit({ ...supplierProblems(values, opened.values.taxId), ...companyProblems(company, 'suppliers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: supplier.customFields ?? null }) });
   }
 
   return (

@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, missedScript, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, withoutFailures, wrongScript } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, missedScript, plainWords, quantityOneNeverSaid, statedFigures, ungroundedFigures, ungroundedNumbers, valuesIn, withoutFailures, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -111,6 +111,44 @@ describe('claimsDraftMade', () => {
   ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
 });
 
+describe('a customer said to have been asked', () => {
+  it.each([
+    'I have reminded Kumar about INV-0042.',
+    "I've just reminded *Kumar Traders*.",
+    'I have asked Kumar to pay ₹18,400.',
+    'I have sent a payment request to Kumar Traders.',
+    'I’ve emailed Kumar to pay INV-0042.',
+    '✅ Reminder sent to Kumar.',
+    'maine Kumar ko yaad dila diya',
+    'मैंने कुमार को याद दिला दिया है।',
+    'நான் குமாருக்கு நினைவூட்டிவிட்டேன்',
+    'I have emailed Kumar about INV-0042.',
+    'குமாருக்கு நினைவூட்டல் அனுப்பிவிட்டேன்.',
+  ])('is never true of the model itself: %s', (text) => {
+    expect(claimsDone(text)).toBe(true);
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+
+  it.each([
+    'Kumar was asked last on 12 December 2026.',
+    'You asked Kumar last on 12 December.',
+    'A reminder was sent on 12 December.',
+    'The reminder draft is waiting for your yes.',
+    'I have not reminded Kumar yet.',
+    'I will remind Kumar once you approve.',
+    'I reminded you about that earlier.',
+    'Shall I remind Kumar?',
+    'Kumar ko reminder 12 December ko bheja gaya tha.',
+    '✅ Reminder sent on 12 December 2026.',
+    'Maine draft banaya hai, approve karte hi reminder bhej diya jayega.',
+    'मैंने तैयारी कर ली है, आपके हाँ कहते ही रिमाइंडर भेज दिया जाएगा।',
+    'मैंने आपको याद दिला दिया है।',
+  ])('is left alone as a fact, a question or a plan: %s', (text) => {
+    expect(claimsDone(text)).toBe(false);
+    expect(claimsDraftMade(text)).toBe(false);
+  });
+});
+
 describe('asksWhichStore and the "Draft ready" claim', () => {
   it.each(['Which warehouse should I write them off from?', 'I need to know which store this is for. Which location?', 'Which warehouse/store do you mean?'])('sees a store question: %s', (text) => {
     expect(asksWhichStore(text)).toBe(true);
@@ -153,9 +191,9 @@ describe('figures stated with no lookup', () => {
     expect(statedFigures('Blue Pen: 12 pcs at ₹25')).toEqual([]);
   });
   it('flags a figure that is nowhere in what the model was given, and not one that is', () => {
-    expect(statesFiguresWithoutLookup('Aaj ₹58,650 ki sales hui.', 'kal kitna maal bika')).toBe(true);
-    expect(statesFiguresWithoutLookup('Draft #7: 50 × Blue Pen = ₹1,250 to Acme Foods.', 'PENDING TASK #7: 50 x Blue Pen at ₹25 = ₹1,250.')).toBe(false);
-    expect(statesFiguresWithoutLookup('Kal ₹36,000 ki sales hui.', 'Yesterday: ₹36000 revenue\nkal ki sales?')).toBe(false);
+    expect(ungroundedFigures('Aaj ₹58,650 ki sales hui.', 'kal kitna maal bika')).toEqual(['58650']);
+    expect(ungroundedFigures('Draft #7: 50 × Blue Pen = ₹1,250 to Acme Foods.', 'PENDING TASK #7: 50 x Blue Pen at ₹25 = ₹1,250.')).toEqual([]);
+    expect(ungroundedFigures('Kal ₹36,000 ki sales hui.', 'Yesterday: ₹36000 revenue\nkal ki sales?')).toEqual([]);
   });
 });
 
@@ -193,7 +231,26 @@ describe('the own script missed', () => {
     ['a reply in English that was asked for', 'அரிசி எவ்வளவு இருக்கு? ஆங்கிலத்தில் சொல்லுங்க', ENGLISH],
     ['the same in Hindi', 'चावल कितना है, अंग्रेज़ी में बताओ', ENGLISH],
     ['too few letters to tell', 'ஆம்', ENGLISH],
+    ['a short right answer in Tamil', 'இந்த மாதம் அதிகம் விற்ற பொருள் எது?', '*Basmati Rice 25 kg* - **31** பைகள்'],
+    ['a short right answer in Hindi', 'चावल कितना बचा है?', 'Basmati Rice 25 kg: 40 बोरी'],
+    ['a name and its amount', 'ஆஷா ஸ்டோர்ஸ் பாக்கி எவ்வளவு?', 'Asha Stores: ₹52,000'],
+    ['English words that Tamil has taken in', 'அரிசி எவ்வளவு?', 'Stock 40, minimum 50 இருக்கு'],
   ])('leaves alone %s', (_what, wrote, reply) => expect(missedScript(wrote, reply)).toBe(false));
+});
+
+describe('a short answer in English to a question that was not', () => {
+  const found = '[{"description":"Basmati Rice 25 kg","currentStock":40,"minStockLevel":50,"suggestedOrderQty":60}]';
+  it.each([
+    ['எதை மறுபடியும் ஆர்டர் செய்ய வேண்டும்?', '*Basmati Rice 25 kg*: 40 left, minimum 50. Order 60.'],
+    ['क्या दोबारा मंगवाना चाहिए?', 'Order 60 for Basmati Rice.'],
+    ['चावल कितना बचा है?', '40 bags left in stock.'],
+  ])('is seen: %s', (wrote, reply) => expect(missedScript(wrote, reply, valuesIn(found))).toBe(true));
+
+  it('goes by the names that were looked up, and not by the fields they stand in', () => {
+    const shop = '[{"shopName":"The Order House","total":4}]';
+    expect(missedScript('எந்த கடை?', 'The Order House: 4', valuesIn(shop))).toBe(false);
+    expect(valuesIn(shop)).not.toMatch(/total|shopName/);
+  });
 });
 
 describe('more ways a draft is claimed and a store is asked about', () => {
@@ -218,11 +275,10 @@ describe('figures that nothing supports', () => {
   it('counts a list of small numbers with no lookup as made up', () => {
     const listed = 'Main store me 4 products khatam hone ko hai: Canon A4 - 5 bache, 26 chahiye; Stapler - 0 bache, 18 chahiye; Pen - 4 bache, 10 chahiye.';
     expect(ungroundedNumbers(listed, given)).toEqual(['26', '18', '10']);
-    expect(statesFiguresWithoutLookup(listed, given)).toBe(true);
   });
   it('does not count a task number, a date, a year, list numbering or the person\'s own numbers', () => {
     expect(ungroundedNumbers('Draft #12 ready. 1. Pen 2. Ruler, on 2026-12-19 in 2026.', given)).toEqual([]);
-    expect(statesFiguresWithoutLookup('Ok, 50 Blue Pen to Acme Foods.', 'acme ko 50 blue pen ka order')).toBe(false);
+    expect(ungroundedFigures('Ok, 50 Blue Pen to Acme Foods.', 'acme ko 50 blue pen ka order')).toEqual([]);
   });
   it('finds amounts that the tool never returned', () => {
     const tool = '{"rows":[{"supplier_name":"Acme Foods","outstanding":52000},{"supplier_name":"Bharat Paper","outstanding":18500}]}';

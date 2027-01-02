@@ -1,40 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { TextField, YesNoField } from '@/components/kit/Fields';
+import { LabelEntry } from '@/components/LabelEntry';
 import { PermissionGate } from '@/components/PermissionGate';
-import { QuantityStepper } from '@/components/QuantityStepper';
+import { SelectField } from '@/components/SelectField';
+import { Button, Card, colors, EmptyState, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
+import { useDebounce } from '@/hooks/use-debounce';
+import { useGoodsReceipt } from '@/hooks/use-goods-receipts';
+import { fetchProductFacts } from '@/hooks/use-product-facts';
 import { useProduct, useProducts, type Product } from '@/hooks/use-products';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { useDebounce } from '@/hooks/use-debounce';
 import { generateBarcode } from '@/lib/barcodeGenerator';
 import { formatCurrency } from '@/lib/format';
 import {
-  LABEL_SIZES,
-  buildSheetHtml,
-  labelsPerPage,
-  mrpText,
-  pageCount,
-  qrSide,
-  totalLabels,
-  type LabelCode,
-  type LabelOptions,
-  type LabelSizeKey,
-  type QueueEntry,
+  buildSheetHtml, entryKey, LABEL_SIZES, labelCount, labelOf, labelsOfGoods, labelsPerPage, mrpText, packName, pageCount, pictureKey, qrSide, totalLabels, withChoice, withLabels, type LabelCode, type LabelOptions, type LabelSizeKey, type QueueEntry,
 } from '@/lib/labelSheet';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, colors, KeyboardAvoider } from '@/components/ui';
-import { spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
 type PendingAction = 'print' | 'share' | null;
 
-/** What a code image is kept under: the picture depends only on its kind and the product code it carries. */
-const imageKey = (code: LabelCode, product: Product) => `${code}:${product.productCode}`;
+const SIZES = (Object.keys(LABEL_SIZES) as LabelSizeKey[]).map((size) => ({ value: size, label: LABEL_SIZES[size].label }));
+const CODES: { value: LabelCode; label: string }[] = [{ value: 'barcode', label: 'Barcode' }, { value: 'qr', label: 'QR code' }];
 
-/** Labels on an A4 sheet. `productId`: opened from the page of a product, which then stands in the queue already. */
+/** Labels on an A4 sheet. `productId`: opened from the page of a product, which then stands in the queue already. `grId`: for what came with a goods receipt. */
 export default function BarcodePrintScreen() {
-  const { productId = '' } = useLocalSearchParams<{ productId?: string }>();
+  const { productId = '', grId = '' } = useLocalSearchParams<{ productId?: string; grId?: string }>();
   const { shopId, shown } = useListShop();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
@@ -51,7 +45,8 @@ export default function BarcodePrintScreen() {
   });
   const [previewOpen, setPreviewOpen] = useState(false);
   const [pending, setPending] = useState<PendingAction>(null);
-  const [barcodeCache, setBarcodeCache] = useState<Record<string, string>>({});
+  /** The pictures of codes that were drawn, by `pictureKey`. */
+  const [pictures, setPictures] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
   const filters = useMemo(
@@ -65,10 +60,8 @@ export default function BarcodePrintScreen() {
     [debouncedSearch, shopId],
   );
   const query = useProducts(filters);
-  const results = debouncedSearch.trim() ? (query.data?.items ?? []) : [];
-
-  const labelTotal = totalLabels(queue);
-  const pages = pageCount(queue, options.size);
+  // A product that only groups sizes or colours is never on a shelf itself.
+  const results = debouncedSearch.trim() ? (query.data?.items ?? []).filter(({ isTemplate }) => !isTemplate) : [];
 
   // Once, or it would come back after somebody has taken it out.
   const linked = useProduct(productId);
@@ -77,60 +70,66 @@ export default function BarcodePrintScreen() {
     const product = linked.data;
     if (!product || wasLinked.current === product.id) return;
     wasLinked.current = product.id;
-    setQueue((now) => (now.some((entry) => entry.product.id === product.id) ? now : [...now, { product, quantity: 1 }]));
+    setQueue((now) => (now.some((entry) => entry.product.id === product.id) ? now : withLabels(now, product, 1)));
   }, [linked.data]);
+
+  // The same for what came with a receipt: one label for each piece.
+  const receiptQuery = useGoodsReceipt(grId);
+  const receipt = receiptQuery.data;
+  const wasFilled = useRef('');
+  const [filledFrom, setFilledFrom] = useState('');
+  const [receiptProblem, setReceiptProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!receipt || wasFilled.current === receipt.id) return;
+    wasFilled.current = receipt.id;
+    void fetchProductFacts(receipt.items.map((item) => item.productId)).then((products) => {
+      const { queue: came, missing } = labelsOfGoods(receipt.items, products);
+      setFilledFrom(receipt.id);
+      setQueue((now) => (now.length === 0 ? came : came.reduce<QueueEntry[]>((all, { product, count }) => withLabels(all, product, labelCount(count)), now)));
+      if (missing > 0) setReceiptProblem(`${missing === 1 ? 'One product' : `${missing} products`} of ${receipt.grNumber} could not be loaded. Search for ${missing === 1 ? 'it' : 'them'} here.`);
+    });
+  }, [receipt]);
+  const isFilling = grId !== '' && filledFrom === '' && !receiptQuery.isError;
 
   function addToQueue(product: Product) {
     setActionError(null);
-    setQueue((prev) => {
-      const existing = prev.find((e) => e.product.id === product.id);
-      // Duplicate merge: adding an already-queued product bumps its quantity.
-      if (existing) {
-        return prev.map((e) =>
-          e.product.id === product.id ? { ...e, quantity: e.quantity + 1 } : e,
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
+    setQueue((now) => withLabels(now, product, 1));
     setSearch('');
   }
+  /** For what is drawn of an entry: it stays the same while another pack is chosen for it, or the choice would close under the finger. */
+  const drawnKeys = queue.map(({ product }, at) => `${product.id}:${queue.slice(0, at).filter((other) => other.product.id === product.id).length}`);
+  const change = (key: string, next: Partial<QueueEntry>) => setQueue((now) => now.map((entry) => (entryKey(entry) === key ? { ...entry, ...next } : entry)));
 
-  function setQuantity(productId: string, quantity: number) {
-    setQueue((prev) =>
-      quantity <= 0
-        ? prev.filter((e) => e.product.id !== productId)
-        : prev.map((e) => (e.product.id === productId ? { ...e, quantity } : e)),
-    );
-  }
+  const labelTotal = totalLabels(queue);
+  const pages = pageCount(queue, options.size);
+  const without = options.showBarcode ? queue.find((entry) => labelOf(entry).code === null) : undefined;
+  const notYet = without?.pack
+    ? `${packName(without.pack)} of ${without.product.productCode} has no barcode yet. Make one under “Pack or barcode”, or take it out.`
+    : queue.some(({ count }) => labelCount(count) === 0) ? 'Enter how many labels each product gets.' : null;
 
-  /** Generate (and cache) one code image per queued product, returned keyed by product. */
-  const resolveBarcodes = useCallback(
-    async (code: LabelCode): Promise<Record<string, string>> => {
+  /** Draws the codes that are not there yet, and answers the pictures of all of them. */
+  const draw = useCallback(
+    async (kind: LabelCode): Promise<Record<string, string>> => {
       const made: Record<string, string> = {};
-      const images: Record<string, string> = {};
-      for (const { product } of queue) {
-        const key = imageKey(code, product);
-        images[product.id] =
-          barcodeCache[key] ?? (made[key] = await generateBarcode(product.productCode, code === 'qr' ? 'qrcode' : 'code128'));
+      for (const label of queue.map(labelOf)) {
+        const key = pictureKey(kind, label);
+        if (label.code !== null && !(key in pictures) && !(key in made)) made[key] = await generateBarcode(label.code, kind === 'qr' ? 'qrcode' : label.symbol);
       }
-      // Only when something is new: the effect below runs again on every change of the cache.
-      if (Object.keys(made).length) setBarcodeCache((cache) => ({ ...cache, ...made }));
-      return images;
+      // Only when something is new: the effect below runs again on every change of them.
+      if (Object.keys(made).length > 0) setPictures((now) => ({ ...now, ...made }));
+      return { ...pictures, ...made };
     },
-    [queue, barcodeCache],
+    [queue, pictures],
   );
 
-  // The preview draws from the cache, so what it lacks is made while it is open: after the kind of code is switched,
+  // The preview draws from the pictures, so what it lacks is made while it is open: after the kind of code is switched,
   // the code is switched on, or a product is added.
   useEffect(() => {
     if (!previewOpen || !options.showBarcode) return;
-    resolveBarcodes(options.code).catch((e) => setActionError(getApiErrorMessage(e, 'Could not generate the codes.')));
-  }, [previewOpen, options.showBarcode, options.code, resolveBarcodes]);
+    draw(options.code).catch((e) => setActionError(getApiErrorMessage(e, 'Could not draw the codes.')));
+  }, [previewOpen, options.showBarcode, options.code, draw]);
 
-  async function buildHtml() {
-    const barcodes = options.showBarcode ? await resolveBarcodes(options.code) : {};
-    return buildSheetHtml(queue, barcodes, options, formatCurrency);
-  }
+  const buildHtml = async () => buildSheetHtml(queue, options.showBarcode ? await draw(options.code) : {}, options, formatCurrency);
 
   async function handlePrint() {
     setActionError(null);
@@ -163,236 +162,167 @@ export default function BarcodePrintScreen() {
     }
   }
 
-  async function togglePreview() {
-    if (!previewOpen && options.showBarcode) {
-      setPending('print');
-      try {
-        await resolveBarcodes(options.code);
-      } catch (e) {
-        setActionError(getApiErrorMessage(e, 'Could not generate barcodes.'));
-      } finally {
-        setPending(null);
-      }
-    }
-    setPreviewOpen((v) => !v);
-  }
-
   // First-page preview grid: same cols/rows as the printed sheet, scaled to screen.
   const size = LABEL_SIZES[options.size];
   const perPage = labelsPerPage(options.size);
-  const previewCells = useMemo(() => {
-    if (!previewOpen) return [];
-    const cells: { key: string; product: Product }[] = [];
-    outer: for (const entry of queue) {
-      for (let i = 0; i < entry.quantity; i++) {
-        if (cells.length >= perPage) break outer;
-        cells.push({ key: `${entry.product.id}-${i}`, product: entry.product });
-      }
-    }
-    return cells;
-  }, [previewOpen, queue, perPage]);
+  const previewCells = useMemo(
+    () => (previewOpen ? queue.flatMap((entry) => Array.from({ length: Math.min(perPage, labelCount(entry.count)) }, (_, at) => ({ key: `${entryKey(entry)}-${at}`, label: labelOf(entry) }))).slice(0, perPage) : []),
+    [previewOpen, queue, perPage],
+  );
 
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
         <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Muted style={styles.hint}>
-            {`Add products${shown ? ` of ${shown}` : ''} to the queue, then print the whole sheet on A4.`}
-          </Muted>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+            <Muted style={styles.hint}>
+              {receipt ? `Labels for what came with ${receipt.grNumber}. Print the whole sheet on A4.` : `Add products${shown ? ` of ${shown}` : ''} to the queue, then print the whole sheet on A4.`}
+            </Muted>
 
-          <Input placeholder="Search code or description" value={search} onChangeText={setSearch} />
-          {query.isError ? (
-            <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load products.')}</Muted>
-          ) : null}
-          {linked.isError && !linked.data ? <Muted style={styles.error}>{getApiErrorMessage(linked.error, 'Could not load the product. Search for it here.')}</Muted> : null}
-          {debouncedSearch.trim() ? (
-            results.length === 0 ? (
-              <EmptyState
-                icon="barcode-outline"
-                message={query.isLoading || query.isFetching ? 'Loading…' : 'No products found.'}
-              />
-            ) : (
-              results.map((item) => (
-                <Pressable key={item.id} style={styles.resultRow} onPress={() => addToQueue(item)} accessibilityRole="button" accessibilityLabel={`Add ${item.productCode}, ${item.description}`}>
-                  <View style={styles.resultText}>
-                    <Text style={styles.resultCode}>{item.productCode}</Text>
-                    <Muted>{item.description}</Muted>
-                  </View>
-                  <Text style={styles.addLink}>+ Add</Text>
-                </Pressable>
-              ))
-            )
-          ) : null}
-
-          <Subtitle>Print queue ({queue.length})</Subtitle>
-          {queue.length === 0 ? (
-            <EmptyState icon="print-outline" message="Queue is empty. Search and add products above." />
-          ) : (
-            queue.map((entry) => (
-              <Card key={entry.product.id}>
-                <Text style={styles.resultCode}>{entry.product.productCode}</Text>
-                <Muted>{entry.product.description}</Muted>
-                <View style={styles.queueRow}>
-                  <QuantityStepper
-                    value={entry.quantity}
-                    onChange={(q) => setQuantity(entry.product.id, q)}
-                    min={0}
-                    max={999}
-                  />
-                  <Pressable onPress={() => setQuantity(entry.product.id, 0)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${entry.product.productCode}`}>
-                    <Text style={styles.remove}>Remove</Text>
+            <TextField placeholder="Search code or description" accessibilityLabel="Search products" value={search} onChange={setSearch} autoCorrect={false} />
+            {query.isError ? (
+              <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load products.')}</Muted>
+            ) : null}
+            {linked.isError && !linked.data ? <Muted style={styles.error}>{getApiErrorMessage(linked.error, 'Could not load the product. Search for it here.')}</Muted> : null}
+            {receiptQuery.isError && !receipt ? <Muted style={styles.error}>{getApiErrorMessage(receiptQuery.error, 'Could not load the goods receipt. Search for its products here.')}</Muted> : null}
+            {receiptProblem ? <Muted style={styles.error}>{receiptProblem}</Muted> : null}
+            {debouncedSearch.trim() ? (
+              results.length === 0 ? (
+                <EmptyState
+                  icon="barcode-outline"
+                  message={query.isLoading || query.isFetching ? 'Loading…' : 'No products found.'}
+                />
+              ) : (
+                results.map((item) => (
+                  <Pressable key={item.id} style={styles.resultRow} onPress={() => addToQueue(item)} accessibilityRole="button" accessibilityLabel={`Add ${item.productCode}, ${item.description}`}>
+                    <View style={styles.resultText}>
+                      <Text style={styles.resultCode}>{item.productCode}</Text>
+                      <Muted>{item.description}</Muted>
+                    </View>
+                    <Text style={styles.addLink}>+ Add</Text>
                   </Pressable>
-                </View>
-              </Card>
-            ))
-          )}
+                ))
+              )
+            ) : null}
 
-          {queue.length > 0 ? (
-            <>
-              <Card>
-                <Subtitle>Label sheet</Subtitle>
-                <View style={styles.sizeRow}>
-                  {(Object.keys(LABEL_SIZES) as LabelSizeKey[]).map((key) => (
-                    <Pressable
-                      key={key}
-                      onPress={() => setOptions((o) => ({ ...o, size: key }))}
-                      style={[styles.chip, options.size === key && styles.chipActive]}
-                    >
-                      <Text style={styles.chipText}>{key}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                <Muted>{LABEL_SIZES[options.size].label}</Muted>
-                <View style={styles.sizeRow}>
-                  {(['barcode', 'qr'] as const).map((code) => (
-                    <Pressable
-                      key={code}
-                      testID={`label-code-${code}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: options.code === code }}
-                      onPress={() => {
-                        setActionError(null);
-                        setOptions((o) => ({ ...o, code }));
-                      }}
-                      style={[styles.chip, options.code === code && styles.chipActive]}
-                    >
-                      <Text style={styles.codeText}>{code === 'qr' ? 'QR code' : 'Barcode'}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                {options.code === 'qr' ? <Muted>A QR code is read by a camera or a 2D scanner. A line-only scanner cannot read it.</Muted> : null}
+            <Subtitle>{`Print queue (${queue.length})`}</Subtitle>
+            {queue.length === 0 ? (
+              <EmptyState icon="print-outline" message={isFilling ? 'Loading what came…' : 'Queue is empty. Search and add products above.'} />
+            ) : (
+              queue.map((entry, at) => {
+                const key = entryKey(entry);
+                return (
+                  <LabelEntry
+                    key={drawnKeys[at]}
+                    entry={entry}
+                    onCount={(count) => change(key, { count })}
+                    onChoose={(choice) => setQueue((now) => withChoice(now, key, choice))}
+                    onRemove={() => setQueue((now) => now.filter((one) => entryKey(one) !== key))}
+                  />
+                );
+              })
+            )}
 
-                {(
-                  [
-                    ['showName', 'Product name'],
-                    ['showBarcode', options.code === 'qr' ? 'QR code' : 'Barcode'],
-                    ['showPrice', 'Price'],
-                    ['showMrp', 'MRP (when set)'],
-                    ['showSku', 'SKU (text)'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <View key={key} style={styles.toggleRow}>
-                    <Text style={styles.toggleLabel}>{label}</Text>
-                    <Switch
-                      value={options[key]}
-                      onValueChange={(v) => setOptions((o) => ({ ...o, [key]: v }))}
-                    />
-                  </View>
-                ))}
-
-                <Muted style={styles.totals}>
-                  Total labels: {labelTotal} · {pages} A4 page{pages === 1 ? '' : 's'} ({perPage}/page)
-                </Muted>
-              </Card>
-
-              <Button
-                label={previewOpen ? 'Hide preview' : 'Preview sheet'}
-                variant="secondary"
-                onPress={togglePreview}
-                disabled={!!pending}
-              />
-
-              {previewOpen ? (
+            {queue.length > 0 ? (
+              <>
                 <Card>
-                  <Muted>Page 1 of {pages}</Muted>
-                  <View style={styles.previewSheet}>
-                    {previewCells.map((cell) => {
-                      const image = options.showBarcode ? barcodeCache[imageKey(options.code, cell.product)] : undefined;
-                      // As printed: a QR code stands beside the words, a barcode between them.
-                      const qr = options.code === 'qr' && !!image;
-                      const words = (
-                        <>
-                          {options.showName ? (
-                            <Text numberOfLines={1} style={styles.previewName}>
-                              {cell.product.description}
-                            </Text>
-                          ) : null}
-                          {image && !qr ? (
-                            <Image source={{ uri: image }} style={styles.previewBarcode} resizeMode="contain" />
-                          ) : null}
-                          {qr || (options.showSku && !options.showBarcode) ? (
-                            <Text style={styles.previewCode}>{cell.product.productCode}</Text>
-                          ) : null}
-                          {options.showPrice ? (
-                            <Text style={styles.previewPrice}>
-                              {formatCurrency(cell.product.sellingPrice)}
-                            </Text>
-                          ) : null}
-                          {options.showMrp && mrpText(cell.product, formatCurrency) ? <Text style={styles.previewCode}>{mrpText(cell.product, formatCurrency)}</Text> : null}
-                        </>
-                      );
-                      return (
-                        <View
-                          key={cell.key}
-                          style={[styles.previewLabel, qr && styles.previewLabelQr, { width: `${100 / size.cols - 1}%` }]}
-                        >
-                          {qr ? (
-                            <>
-                              <Image
-                                source={{ uri: image }}
-                                style={[styles.previewQr, { width: `${(qrSide(options.size) / size.w) * 100}%` }]}
-                                resizeMode="contain"
-                              />
-                              <View style={styles.previewWords}>{words}</View>
-                            </>
-                          ) : (
-                            words
-                          )}
-                        </View>
-                      );
-                    })}
-                  </View>
+                  <Subtitle>Label sheet</Subtitle>
+                  <SelectField label="Size" value={options.size} options={SIZES} onChange={(chosen) => setOptions((now) => ({ ...now, size: chosen as LabelSizeKey }))} />
+                  <SelectField
+                    label="Kind of code"
+                    value={options.code}
+                    options={CODES}
+                    onChange={(chosen) => {
+                      setActionError(null);
+                      setOptions((now) => ({ ...now, code: chosen as LabelCode }));
+                    }}
+                    hint={options.code === 'qr' ? 'A QR code is read by a camera or a 2D scanner. A line-only scanner cannot read it.' : undefined}
+                  />
+                  {(
+                    [
+                      ['showName', 'Product name'],
+                      ['showBarcode', options.code === 'qr' ? 'QR code' : 'Barcode'],
+                      ['showPrice', 'Price'],
+                      ['showMrp', 'MRP (when set)'],
+                      ['showSku', 'SKU (text)'],
+                    ] as const
+                  ).map(([key, label]) => <YesNoField key={key} label={label} value={options[key]} onChange={(isOn) => setOptions((now) => ({ ...now, [key]: isOn }))} />)}
+
+                  <Muted style={styles.totals}>
+                    {`Total labels: ${labelTotal} · ${pages} A4 page${pages === 1 ? '' : 's'} (${perPage}/page)`}
+                  </Muted>
                 </Card>
-              ) : null}
 
-              {actionError ? <Muted style={styles.error}>{actionError}</Muted> : null}
+                <Button
+                  label={previewOpen ? 'Hide preview' : 'Preview sheet'}
+                  variant="secondary"
+                  onPress={() => setPreviewOpen((now) => !now)}
+                  disabled={!!pending}
+                />
 
-              <Button
-                label={`Print ${labelTotal} label${labelTotal === 1 ? '' : 's'}`}
-                onPress={handlePrint}
-                loading={pending === 'print'}
-                disabled={!!pending}
-              />
-              <Button
-                label="Share as PDF"
-                variant="secondary"
-                onPress={handleSharePdf}
-                loading={pending === 'share'}
-                disabled={!!pending}
-              />
-              <Button
-                label="Clear queue"
-                variant="secondary"
-                onPress={() => {
-                  setQueue([]);
-                  setPreviewOpen(false);
-                }}
-                disabled={!!pending}
-              />
-            </>
-          ) : null}
-        </ScrollView>
+                {previewOpen ? (
+                  <Card>
+                    <Muted>{`Page 1 of ${pages}`}</Muted>
+                    <View style={styles.previewSheet}>
+                      {previewCells.map(({ key, label }) => {
+                        const image = options.showBarcode ? pictures[pictureKey(options.code, label)] : undefined;
+                        // As printed: a QR code stands beside the words, a barcode between them.
+                        const qr = options.code === 'qr' && !!image;
+                        const mrp = options.showMrp ? mrpText(label, formatCurrency) : null;
+                        const words = (
+                          <>
+                            {options.showName ? <Text numberOfLines={1} style={styles.previewName}>{label.name}</Text> : null}
+                            {image && !qr ? <Image source={{ uri: image }} accessible={false} style={styles.previewBarcode} resizeMode="contain" /> : null}
+                            {qr || (options.showSku && !options.showBarcode) ? <Text style={styles.previewCode}>{qr ? label.code : label.sku}</Text> : null}
+                            {options.showPrice ? <Text style={styles.previewPrice}>{formatCurrency(label.price)}</Text> : null}
+                            {mrp ? <Text style={styles.previewCode}>{mrp}</Text> : null}
+                          </>
+                        );
+                        return (
+                          <View key={key} style={[styles.previewLabel, qr && styles.previewLabelQr, { width: `${100 / size.cols - 1}%` }]}>
+                            {qr ? (
+                              <>
+                                <Image source={{ uri: image }} accessible={false} style={[styles.previewQr, { width: `${(qrSide(options.size) / size.w) * 100}%` }]} resizeMode="contain" />
+                                <View style={styles.previewWords}>{words}</View>
+                              </>
+                            ) : (
+                              words
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </Card>
+                ) : null}
+
+                {actionError ? <Muted style={styles.error}>{actionError}</Muted> : null}
+                {notYet ? <Muted>{notYet}</Muted> : null}
+
+                <Button
+                  label={`Print ${labelTotal} label${labelTotal === 1 ? '' : 's'}`}
+                  onPress={() => void handlePrint()}
+                  loading={pending === 'print'}
+                  disabled={!!pending || notYet !== null}
+                />
+                <Button
+                  label="Share as PDF"
+                  variant="secondary"
+                  onPress={() => void handleSharePdf()}
+                  loading={pending === 'share'}
+                  disabled={!!pending || notYet !== null}
+                />
+                <Button
+                  label="Clear queue"
+                  variant="secondary"
+                  onPress={() => {
+                    setQueue([]);
+                    setPreviewOpen(false);
+                  }}
+                  disabled={!!pending}
+                />
+              </>
+            ) : null}
+          </ScrollView>
         </KeyboardAvoider>
       </Screen>
     </PermissionGate>
@@ -406,42 +336,14 @@ const styles = StyleSheet.create({
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     padding: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   resultText: { flex: 1 },
   resultCode: { color: colors.text, fontWeight: '600' },
-  addLink: { color: colors.primary, fontWeight: '600' },
-  queueRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.sm,
-  },
-  remove: { color: colors.danger, fontWeight: '500' },
-  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.sm },
-  chip: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.fieldBorder,
-  },
-  chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  chipText: { fontSize: 14, color: colors.text, textTransform: 'capitalize' },
-  codeText: { fontSize: 14, color: colors.text },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-  },
-  toggleLabel: { flex: 1, fontSize: typography.size.md, color: colors.text },
+  addLink: { color: colors.primaryText, fontWeight: '600' },
   totals: { marginTop: spacing.sm },
   previewSheet: {
     flexDirection: 'row',

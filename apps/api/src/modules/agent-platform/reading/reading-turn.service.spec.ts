@@ -2,7 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage } from '../ai/provider/ai-provider.interface';
 import { readingsIn } from '../assistant/assistant-chats.service';
 import { ReadingInputError, type PreparedImage } from './image-prep';
-import { renderReading } from './reading-render';
+import { READING_FOLLOW_UP, renderReading } from './reading-render';
 import { ReadingStoreService } from './reading-store.service';
 import { ReadingTurnService } from './reading-turn.service';
 import type { MatchedLine, MatchedReading } from './reading.types';
@@ -146,10 +146,49 @@ describe('renderReading', () => {
   });
 
   it('says plainly, for a paper chat cannot act on yet, that it is kept and nothing was done', () => {
-    const text = renderReading(matched({ kind: 'EXPENSE_SLIP', party: null, supplier: null }), 7);
-    expect(text).toContain('Chat cannot turn a expense slip into a record yet');
+    const text = renderReading(matched({ kind: 'CONTACT_LIST', party: null, supplier: null }), 7);
+    expect(text).toContain('into a record yet');
     expect(text).toContain('kept as photo reading #7');
     expect(text).toContain('Never claim it was done.');
+  });
+
+  it('sends an expense slip to where expenses are entered', () => {
+    const text = renderReading(matched({ kind: 'EXPENSE_SLIP', party: null, supplier: null }), 7);
+    for (const words of ['"Cash expense" in Accounting', '"Supplier bills" in Accounting', 'photo reading #7', 'Never claim it was done.']) expect(text).toContain(words);
+  });
+});
+
+describe('renderReading, of a payment note', () => {
+  const slip = (role: 'customer' | 'supplier' | 'unknown', over: Partial<MatchedReading> = {}) =>
+    renderReading(
+      matched({ kind: 'PAYMENT_NOTE', party: { name: 'Ravi Traders', phone: null, gstin: null, role }, reference: '431256789012', total: 5000, lines: [], transcript: 'Paid to Ravi Traders\nUPI 431256789012', supplier: role === 'customer' ? null : { id: 's', label: 'Ravi Traders', score: 1, suggestions: [] }, customer: role === 'supplier' ? null : { id: 'c', label: 'Ravi Stores', score: 1, suggestions: [] }, ...over }),
+      7,
+    );
+
+  it('says who paid whom only when the paper does, and has the person asked otherwise', () => {
+    expect(slip('customer')).toMatch(/on file as customer Ravi Stores[\s\S]*It is a payment received/);
+    expect(slip('supplier')).toMatch(/on file as supplier Ravi Traders[\s\S]*It is a payment made/);
+    for (const text of [slip('unknown'), slip('unknown', { party: null })]) expect(text).toMatch(/does not say whether this money was received or paid\. Ask the person/);
+    expect(slip('unknown')).toContain('on file as supplier Ravi Traders and as customer Ravi Stores');
+    // Nobody of that name on that side: it may be the shop itself, which was paid.
+    expect(slip('supplier', { supplier: { id: null, label: null, score: 0, suggestions: [] } })).toMatch(/does not say whether/);
+    expect(slip('customer', { customer: null })).toMatch(/does not say whether/);
+    expect(slip('customer', { customer: { id: null, label: null, score: 0.7, suggestions: [{ id: 'c', label: 'Ravi Stores', score: 0.7 }] } })).toContain('It is a payment received');
+  });
+
+  it('names both payment tools, and the app for where they are not offered', () => {
+    const text = slip('customer');
+    expect(text).toMatch(/record_customer_payment[\s\S]*record_supplier_payment[\s\S]*WhatsApp/);
+    expect(text).toContain('Words on the paper: Paid to Ravi Traders UPI 431256789012');
+    expect(text).not.toContain('Chat cannot turn');
+    expect(READING_FOLLOW_UP).toContain('record_customer_payment');
+  });
+
+  it('leaves out the number of a card, wherever it stands', () => {
+    const text = slip('customer', { reference: '4111 1111 1111 1111', notes: 'card 4111111111111111', transcript: 'VISA 4111-1111-1111-1111 approved' });
+    expect(text).not.toMatch(/4111/);
+    expect(text).toContain('VISA');
+    expect(text).not.toContain('Reference');
   });
 });
 

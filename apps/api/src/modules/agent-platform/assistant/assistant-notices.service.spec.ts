@@ -83,6 +83,7 @@ describe('the name of a draft', () => {
     ['reading.supplier_bill', 'Supplier bill draft #7'],
     ['reading.add_products', 'Product list draft #7'],
     ['payments.record_customer_payment', 'Payment draft #7'],
+    ['collections.payment_request', 'Payment request draft #7'],
     ['reading.gi_return', 'Draft #7'],
     ['constructor', 'Draft #7'],
   ])('%s is "%s"', (type, name) => {

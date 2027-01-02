@@ -54,7 +54,7 @@ export const RECORD_KINDS = Object.keys(RECORD_PAGES) as RecordKind[];
 const RECORD_ROUTES = RECORD_KINDS.map((kind) => ({ kind, pattern: new RegExp(`^/${RECORD_PAGES[kind].at}/(${UUID})(?:/report)?$`, 'i') }));
 
 /** A page with a list or figures, by its route, named as the sidebar names it. `onPhone`: where the phone app calls it something else. */
-const PAGES: { pattern: RegExp; label: string; onPhone?: string }[] = [
+const PAGES: { pattern: RegExp; label: string; onPhone?: string; /** No tool reads what is listed there. */ isUnread?: true }[] = [
   { pattern: /^\/$/, label: 'the Home dashboard', onPhone: 'Home' },
   { pattern: /^\/products(\/new)?$/, label: 'the Products page' },
   { pattern: /^\/stock(\/[a-z-]+)?$/, label: 'the Stock overview' },
@@ -70,6 +70,9 @@ const PAGES: { pattern: RegExp; label: string; onPhone?: string }[] = [
   // Pages of the phone app.
   { pattern: /^\/low-stock$/, label: 'the list of products that are low in stock' },
   { pattern: /^\/stock-movements$/, label: 'the list of stock movements' },
+  { pattern: /^\/cash-bank$/, label: 'the Cash and bank page, with the balance of each account', isUnread: true },
+  { pattern: /^\/cash-expenses(\/new)?$/, label: 'the list of cash expenses', isUnread: true },
+  { pattern: /^\/serial-numbers$/, label: 'the list of serial numbers', isUnread: true },
   { pattern: /^\/supplier-bills(\/new)?$/, label: 'the Supplier bills page' },
   { pattern: /^\/reports(\/[a-z-]+)?$/, label: 'the Reports page' },
 ];
@@ -95,10 +98,11 @@ export function recordOnPage(route: unknown): { kind: RecordKind; id: string } |
 export function pageNote(route: unknown, isPhone = isPhoneAppRequest()): string | null {
   const record = recordOnPage(route);
   if (record) {
-    return `The person is looking at one ${RECORD_PAGES[record.kind].name} (kind ${record.kind}, id ${record.id}). "This", "it" and "here" mean that record: open it with open_record before you answer about it. If they might mean something else, ask.`;
+    return `The person is looking at one ${RECORD_PAGES[record.kind].name} (kind ${record.kind}, id ${record.id}). "This", "it", "here", "isme", "iska", "yeh", "यह", "इसमें", "இது", "இதில்", "idhula" and a question about goods, money or dates that does not say of which order, bill or party ("how much is still to come?") mean that record: open it with open_record before you answer, and never ask which one is meant. When the message names another record, or asks about the whole business ("today's sales"), that is meant.`;
   }
   const path = pathOf(route);
   const page = path === null ? undefined : PAGES.find(({ pattern }) => pattern.test(path));
+  if (page?.isUnread) return `The person is on ${page.label}. "Here", "this page" or "these" mean what is listed there, which you cannot read: say so, and that the page itself shows it. Never guess a figure of it.`;
   return page ? `The person is on ${(isPhone && page.onPhone) || page.label}. "Here", "this page" or "these" mean what is listed there: look it up with the tools. Ask only if the page does not settle what they mean.` : null;
 }
 

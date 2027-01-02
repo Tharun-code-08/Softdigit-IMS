@@ -293,7 +293,7 @@ describe('AiOrchestratorService.respond', () => {
     await h.service.respond(link, conversation, 'stock of pens');
     // Handlers receive the immutable per-turn ExecutionContext.
     expect(h.stockHandler).toHaveBeenCalledWith(
-      { user: requestUser, companyId: 'c1', conversationId: 'conv-1', linkId: 'link-1', turnId: expect.any(String), signal: expect.any(AbortSignal) },
+      { user: requestUser, companyId: 'c1', conversationId: 'conv-1', linkId: 'link-1', turnId: expect.any(String), said: { person: expect.arrayContaining(['stock of pens']), assistant: expect.any(Array) }, signal: expect.any(AbortSignal) },
       { query: 'pen' },
     );
     expect(executed).toEqual({ content: JSON.stringify([{ productCode: 'PEN-01', totalStock: 42 }]) });
@@ -1013,6 +1013,23 @@ describe('AiOrchestratorService: a reply that describes a draft no tool made', (
     h.provider.runConversation.mockImplementation(async () => done(lie));
     await h.service.respondInApp(requestUser, [], 'anything');
     expect(h.provider.runConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets a figure for another shop out that nobody looked up, on either chat', async () => {
+    const history = [{ role: 'user' as const, text: 'What is low in Chennai?' }, { role: 'assistant' as const, text: 'In Chennai, Blue Pen is low: 4 left, minimum 20.' }];
+    const madeUp = 'In Pune, Blue Pen is low: 2 left, minimum 20.';
+    const shopOf = (h: ReturnType<typeof withWriteTool>) => Object.assign(h.prisma, { shop: { findMany: jest.fn().mockResolvedValue([{ shopName: 'Chennai' }, { shopName: 'Pune' }]) } });
+    const web = withWriteTool();
+    shopOf(web);
+    web.provider.runConversation.mockImplementation(async () => done(madeUp));
+    expect((await web.service.respondInApp(requestUser, history, 'And for Pune?', 'conv-app-1')).reply).toBe(REPLIES.notLookedUp);
+    expect(web.provider.runConversation.mock.calls[1]![0].operatorNote).toContain('asks about Pune');
+
+    const wa = withWriteTool();
+    shopOf(wa);
+    wa.prisma.message.findMany.mockResolvedValue([...history].reverse().map(({ role, text }) => ({ direction: role === 'user' ? 'IN' : 'OUT', body: text, payload: null })));
+    wa.provider.runConversation.mockImplementation(async () => done(madeUp));
+    expect(await wa.service.respond({ id: 'link-1', userId: 'u1', companyId: 'c1' } as never, { id: 'conv-1', summary: null } as never, 'And for Pune?')).toContain(REPLIES.notLookedUp);
   });
 
   it('tells the web model what the waiting draft holds, so "make it 80" can be applied', async () => {

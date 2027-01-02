@@ -155,6 +155,13 @@ describe('a paper that was photographed', () => {
     expect(useAssistantStore.getState().hasNews).toBe(true);
   });
 
+  it('is one paper, however often the page that knows its key hands it over', async () => {
+    const photos = picked('one');
+    await Promise.all([keep({ photos, key: 'shared-1' }), keep({ photos, key: 'shared-1' })]);
+    await keep({ photos: picked('one'), key: 'shared-2' });
+    expect(await states()).toEqual([['shared-1', 'waiting'], ['shared-2', 'waiting']]);
+  });
+
   it('asks the server for nothing while there is none', async () => {
     await pass(sendPapers());
     expect(h.get).not.toHaveBeenCalled();
