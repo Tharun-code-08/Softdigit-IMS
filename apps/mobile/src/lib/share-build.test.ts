@@ -29,7 +29,7 @@ describe('the settings of the build', () => {
     const library = load('expo-sharing/app.plugin.js') as { default: (app: object, options?: object) => { mods: { android: Mods } } };
     const filter = { action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }] };
     const manifest = { manifest: { application: [{ $: { 'android:name': '.MainApplication' }, activity: [{ $: { 'android:name': '.MainActivity' }, 'intent-filter': [filter] }] }] } };
-    const { modResults } = await library.default({ ...APP }, given?.[1]).mods.android.manifest({ modRequest: {}, modResults: manifest });
+    const { modResults } = await library.default({ ...APP, _internal: { projectRoot: process.cwd() } }, given?.[1]).mods.android.manifest({ modRequest: {}, modResults: manifest });
     const filters = (modResults as typeof manifest).manifest.application[0].activity[0]['intent-filter'] as { action: { $: Record<string, string> }[]; data?: { $: Record<string, string> }[] }[];
     expect(filters.slice(1).map(({ action, data }) => [action[0].$['android:name'], data?.map(({ $ }) => $['android:mimeType'])])).toEqual([
       ['android.intent.action.SEND', ['image/*']],
