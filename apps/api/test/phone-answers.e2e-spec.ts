@@ -143,6 +143,11 @@ describe('What the phone app reads and sends (e2e)', () => {
       body: { grDate: today, shopId, receiptType: 'PARTIAL', receiptSource: 'PURCHASE_ORDER', purchaseOrderId: order.id, supplierName: 'E2E Supplier', items: [grLineItem({ productId, storageLocationId, quantity: 30, purchaseRate: 10 })] },
     });
     ok(await website.post(`/api/v1/goods-receipts/${goods.id}/post`));
+    // What is said about it, with a file that has not arrived yet, and something that was deleted again.
+    const COMMENTS = '/goods-receipts/:id/comments';
+    await phone.post(COMMENTS, { id: goods.id, body: { key: randomUUID(), body: 'Two boxes came wet', files: [{ key: randomUUID(), name: 'photo-1.jpg', size: 1200 }] } });
+    const wrong = await phone.post(COMMENTS, { id: goods.id, body: { key: randomUUID(), body: 'On the wrong receipt' } });
+    ok(await website.delete(`/api/v1/goods-receipts/${goods.id}/comments/${wrong.id}`));
     const goodsBill = await phone.post('/supplier-bills/from-gr/:id', { id: goods.id, body: { supplierId, supplierInvoiceNumber: uniqueCode('GR') } });
     const line = { description: 'Civil work', accountId: accounts.repairs_maintenance, quantity: 1, unitCost: 200_000, gstRate: 18 };
     const { sections } = ok<{ sections: { id: string; code: string }[] }>(await website.get('/api/v1/accounting/tds'));
@@ -202,7 +207,7 @@ describe('What the phone app reads and sends (e2e)', () => {
 
     // Everything by itself, and in its list.
     const records: [string, string[]][] = [
-      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
+      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id]], [COMMENTS, [goods.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
       ['/sales-quotations/:id', [quote.id]], ['/sales-orders/:id', [sold.id]], ['/invoices/:id', [bill.id, counter.id]], ['/payments/:id', [receipt.id]], ['/goods-issues/:id', [issue.id]],
       ['/products/:id', [productId]], ['/customers/:id', [customerId]], ['/suppliers/:id', [supplierId]],
     ];

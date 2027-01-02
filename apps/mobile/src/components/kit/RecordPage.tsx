@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
+import { RecordComments } from '@/components/CommentsPanel';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { HandOver, type HandOverTo } from '@/components/kit/HandOver';
@@ -16,6 +18,7 @@ import { describeError } from '@/lib/errors';
 import type { Offered, OfferedAction } from '@/lib/kit/actions';
 import type { RecordRef } from '@/lib/kit/record-kind';
 import type { Status } from '@/lib/kit/status';
+import { commentKeys } from '@/lib/query-keys';
 import { colors, spacing, typography } from '@/theme';
 
 /** With larger text than this the foot would take half of a small phone, so all but the main action goes behind one button. */
@@ -29,7 +32,7 @@ type Props<T extends object, Id extends string> = {
   query: Reading<T>;
   /** The record inside a sentence: "this sales order". */
   about: string;
-  /** Which record it is (lib/kit/record-kind). The bar on top then has Ask AI about it. */
+  /** Which record it is (lib/kit/record-kind). The bar on top then has Ask AI about it, and its comments and files are the last card, where the kind has them. */
   record?: RecordRef;
   /** A button of the page itself in the bar on top, once the record is there: a `TopButton`. */
   top?: ReactNode;
@@ -61,7 +64,11 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
   const insets = useSafeAreaInsets();
   const isLarge = useWindowDimensions().fontScale > LARGE_TEXT;
   const [open, setOpen] = useState<'more' | 'hand-over' | null>(null);
-  const { pulled, pull } = usePulled(() => Promise.all([query.refetch(), onPull?.()]));
+  /** Somebody writes a comment: the buttons of the page make room, and no tap meant for the keyboard posts a document. */
+  const [isWriting, setWriting] = useState(false);
+  const queryClient = useQueryClient();
+  const readComments = () => (which ? queryClient.refetchQueries({ queryKey: commentKeys.of(which.kind, which.id), exact: true, type: 'active' }) : undefined);
+  const { pulled, pull } = usePulled(() => Promise.all([query.refetch(), readComments(), onPull?.()]));
   const { data: record } = query;
   const to = record === undefined ? null : (handOver?.(record) ?? null);
   const pdf = usePaper(to?.paper ?? null);
@@ -101,7 +108,8 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
     ) : null,
   ].filter((button) => button !== null);
   const hasNotes = Boolean(step?.refusal || step?.other || step?.unknown);
-  const hasFoot = main !== null || beside.length > 0 || hasNotes || Boolean(notes) || Boolean(instead);
+  const hasButtons = !isWriting && (main !== null || beside.length > 0 || Boolean(instead));
+  const hasFoot = hasButtons || hasNotes || Boolean(notes);
 
   return (
     <Screen
@@ -110,9 +118,9 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
           <>
             {notes}
             {step ? <StepNotes step={step} /> : null}
-            {instead ? <Muted>{instead}</Muted> : null}
-            {main ? <Button label={main.label} icon={main.icon} onPress={() => run(main)} loading={busy === main.id} disabled={isBusy} /> : null}
-            {beside.length > 0 ? <View style={styles.beside}>{beside}</View> : null}
+            {instead && hasButtons ? <Muted>{instead}</Muted> : null}
+            {main && hasButtons ? <Button label={main.label} icon={main.icon} onPress={() => run(main)} loading={busy === main.id} disabled={isBusy} /> : null}
+            {beside.length > 0 && hasButtons ? <View style={styles.beside}>{beside}</View> : null}
           </>
         ) : null
       }
@@ -131,6 +139,7 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
           {amount ? <Text style={styles.amount}>{amount}</Text> : null}
         </View>
         {children(record)}
+        {which ? <RecordComments record={which} onWriting={setWriting} /> : null}
       </ScrollView>
       {open === 'more' ? (
         <Sheet title="More actions" subtitle={title} onClose={() => setOpen(null)} footer={<View style={styles.wide}><Button label="Close" variant="ghost" onPress={() => setOpen(null)} /></View>}>

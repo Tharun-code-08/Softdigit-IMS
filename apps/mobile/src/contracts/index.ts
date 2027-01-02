@@ -1,4 +1,5 @@
 /** Every contract of the app: what the tests of the server go through. A new one is added here. */
+import { commentCreate, commentList } from './comment';
 import { issueCreate, issueList, issueOne, receiptDocument, receiptDocumentCreate, receiptDocumentList } from './goods';
 import { invoiceCreate, invoiceList, invoiceOne, invoicePreview } from './invoice';
 import { orderCreate, orderList, orderOne, orderPreview } from './order';
@@ -25,6 +26,7 @@ export const CONTRACTS: readonly Contract[] = [
   receiptDocumentList, receiptDocument, receiptDocumentCreate, issueList, issueOne, issueCreate,
   productList, productOne, barcodeLookup, barcodeList, storageLocationList,
   customerList, customerOne, supplierList, supplierOne,
+  commentList, commentCreate,
   personList, personOne, roleList, invitationList, inviteCreate, shopAccess, signInList,
   renewal, settings, shopList, dashboard, overview, approvalList, approvalOne, saveCheck,
 ];
