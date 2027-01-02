@@ -3,6 +3,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import type { ModuleKey } from '@/common/config/module-registry';
 import type { AiToolDef } from '../provider/ai-provider.interface';
 import { holdsPermission } from '@/common/auth/permission-catalog';
+import type { LookedUpRecord } from '../answer-records';
 import { looksLikeShopId } from './shop-ref';
 
 /**
@@ -65,6 +66,8 @@ export type AgentTool = {
    * Checked by `offeredTo`; the handler refuses by itself too.
    */
   available?: (user: RequestUser) => Promise<boolean>;
+  /** The records in what the handler returned: the app links those that the answer names. */
+  records?: (value: unknown) => LookedUpRecord[];
   handler: (ctx: AgentToolContext, input: Record<string, unknown>) => Promise<unknown>;
 };
 

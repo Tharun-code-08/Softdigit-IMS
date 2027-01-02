@@ -35,6 +35,7 @@ export class NotificationPreferenceService {
           inventoryAdjustment: true,
           loginAlert: true,
           deviceAlert: true,
+          assistantNotices: true,
           pushEnabled: true,
           emailEnabled: false,
         },
@@ -110,6 +111,7 @@ export class NotificationPreferenceService {
         inventoryAdjustment: dto.inventoryAdjustment !== undefined ? dto.inventoryAdjustment : undefined,
         loginAlert: dto.loginAlert !== undefined ? dto.loginAlert : undefined,
         deviceAlert: dto.deviceAlert !== undefined ? dto.deviceAlert : undefined,
+        assistantNotices: dto.assistantNotices !== undefined ? dto.assistantNotices : undefined,
         pushEnabled: dto.pushEnabled !== undefined ? dto.pushEnabled : undefined,
         emailEnabled: dto.emailEnabled !== undefined ? dto.emailEnabled : undefined,
       },
@@ -137,6 +139,8 @@ export class NotificationPreferenceService {
       INVENTORY_ADJUSTMENT_COMPLETED: 'inventoryAdjustment',
       NEW_DEVICE_LOGIN: 'deviceAlert',
       LOGIN_ATTEMPT_LOCKOUT: 'loginAlert',
+      ASSISTANT_PAPER_READ: 'assistantNotices',
+      ASSISTANT_DRAFT_WAITING: 'assistantNotices',
     };
 
     const prefKey = typeMap[notificationType];
@@ -164,6 +168,7 @@ export class NotificationPreferenceService {
       inventoryAdjustment: enable,
       loginAlert: enable,
       deviceAlert: enable,
+      assistantNotices: enable,
       pushEnabled: enable,
     });
   }
@@ -184,6 +189,7 @@ export class NotificationPreferenceService {
       inventoryAdjustment: true,
       loginAlert: true,
       deviceAlert: true,
+      assistantNotices: true,
       pushEnabled: true,
       emailEnabled: false,
     });

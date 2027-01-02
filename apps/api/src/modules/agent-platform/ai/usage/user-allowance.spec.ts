@@ -45,6 +45,80 @@ describe('toAllowanceView', () => {
   });
 });
 
+describe('UserAllowanceService: one turn at a time', () => {
+  type Hold = { id: string; userId: string; turnId: string; createdAt: Date; expiresAt: Date; settledAt: Date | null };
+  type Where = { userId?: string; turnId?: string | { not?: string; in?: string[] }; settledAt: null; expiresAt?: { gt: Date }; createdAt?: { lt: Date } };
+  const MINUTE = 60_000;
+
+  function harness(...open: Array<Partial<Hold> & { turnId: string }>) {
+    const holds: Hold[] = open.map((hold, i) => ({ id: `old-${i}`, userId: 'u1', createdAt: new Date(now.getTime() - MINUTE), expiresAt: new Date(now.getTime() + 9 * MINUTE), settledAt: null, ...hold }));
+    const found = ({ userId, turnId, expiresAt, createdAt }: Where) =>
+      holds.filter((h) => {
+        const turn = typeof turnId === 'string' ? h.turnId === turnId : turnId?.not ? h.turnId !== turnId.not : turnId?.in ? turnId.in.includes(h.turnId) : true;
+        return h.settledAt === null && turn && (!userId || h.userId === userId) && (!expiresAt || h.expiresAt > expiresAt.gt) && (!createdAt || h.createdAt < createdAt.lt);
+      });
+    const prisma = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      aiUsageReservation: {
+        count: jest.fn(async ({ where }: { where: Where }) => found(where).length),
+        findMany: jest.fn(async ({ where }: { where: Where }) => found(where)),
+        create: jest.fn(async ({ data }: { data: Omit<Hold, 'id' | 'settledAt' | 'createdAt'> }) => {
+          const hold = { ...data, id: `new-${holds.length}`, createdAt: now, settledAt: null };
+          holds.push(hold);
+          return hold;
+        }),
+        updateMany: jest.fn(async ({ where, data }: { where: Where; data: { settledAt: Date } }) => {
+          const hit = found(where);
+          for (const hold of hit) hold.settledAt = data.settledAt;
+          return { count: hit.length };
+        }),
+      },
+      aiUsageLog: { aggregate: jest.fn().mockResolvedValue({ _sum: { costMicros: 0n } }) },
+      companyMembership: { findMany: jest.fn().mockResolvedValue([]) },
+      aiAllowanceGrant: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma)),
+    };
+    return { holds, service: new UserAllowanceService(prisma as never, { get: () => undefined } as never) };
+  }
+  const openTurns = (holds: Hold[]) => holds.filter((h) => h.settledAt === null).map((h) => h.turnId);
+
+  it('takes over the hold that the same turn left behind', async () => {
+    const h = harness({ turnId: 't1' });
+    await expect(h.service.reserve('u1', 't1', { resumes: true, now })).resolves.toMatchObject({ allowed: true });
+    expect(h.holds).toHaveLength(2);
+    expect(openTurns(h.holds)).toEqual(['t1']);
+  });
+
+  it('refuses beside another turn of the person, and leaves the hold of that turn alone', async () => {
+    const h = harness({ turnId: 't1' });
+    await expect(h.service.reserve('u1', 't2', { resumes: true, now })).resolves.toMatchObject({ allowed: false, reason: 'turn_in_progress' });
+    expect(openTurns(h.holds)).toEqual(['t1']);
+  });
+
+  it('refuses the same turn a second time unless the caller says that it runs once at a time', async () => {
+    const h = harness({ turnId: 't1' });
+    await expect(h.service.reserve('u1', 't1', { now })).resolves.toMatchObject({ allowed: false, reason: 'turn_in_progress' });
+    expect(openTurns(h.holds)).toEqual(['t1']);
+  });
+
+  it('says whether the person is busy with something else', async () => {
+    const h = harness({ turnId: 't1' });
+    expect(await h.service.turnInProgress('u1', { now })).toBe(true);
+    expect(await h.service.turnInProgress('u1', { exceptTurn: 't1', now })).toBe(false);
+    expect(await h.service.turnInProgress('u1', { exceptTurn: 't2', now })).toBe(true);
+    expect(await h.service.turnInProgress('u2', { now })).toBe(false);
+  });
+
+  it('finds and ends only the holds from before a moment', async () => {
+    const before = new Date(now.getTime() - 30_000);
+    const h = harness({ turnId: 'old' }, { turnId: 'kept' }, { turnId: 'over', expiresAt: new Date(now.getTime() - 1) }, { turnId: 'new', createdAt: now });
+    expect(await h.service.turnsHeldBefore(before, now)).toEqual(['old', 'kept']);
+    expect(await h.service.settleTurns(['old', 'new'], before)).toBe(1);
+    expect(openTurns(h.holds)).toEqual(['kept', 'over', 'new']);
+    expect(await h.service.settleTurns([], before)).toBe(0);
+  });
+});
+
 describe('UserAllowanceService: the allowance by plan', () => {
   const service = (env: Record<string, unknown> = {}, memberships: unknown[] = [], grants: unknown[] = []) =>
     new UserAllowanceService(

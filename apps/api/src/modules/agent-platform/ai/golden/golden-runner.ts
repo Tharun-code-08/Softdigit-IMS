@@ -3,6 +3,7 @@ import { dateWords } from '../date-words';
 import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
+import { RecordReadToolsService } from '../tools/read/record-read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
 import { GoodsIssueWriteToolsService } from '../tools/write/goods-issue-write-tools.service';
 import { GoodsReceiptWriteToolsService } from '../tools/write/goods-receipt-write-tools.service';
@@ -29,6 +30,7 @@ export function goldenToolDefs(draft = false) {
   const registry = new ToolRegistry();
   const none = {} as never;
   new ReadToolsService(registry, none, none, none, none, none, none, none, none, none, none).onModuleInit();
+  new RecordReadToolsService(registry, none, none, none, none, none, none).onModuleInit();
   new ReportReadToolsService(registry, none, none, none).onModuleInit();
   if (draft) {
     const executor = { registerRunner: () => undefined } as never;

@@ -12,6 +12,7 @@ import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.
 import { AssistantChatsService, CHAT_TITLE_LENGTH, type ChatFilter, type ChatPage, type ChatSummary } from './assistant-chats.service';
 import { WhatsAppWebMessageService } from './whatsapp-web-message.service';
 import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
+import { TurnStopService } from './turn-stop.service';
 
 export class ChatListQueryDto {
   @ApiPropertyOptional({ description: 'nextCursor from the previous page' })
@@ -71,6 +72,15 @@ export class ChatMessageDto {
   page?: string;
 }
 
+export class StopTurnDto {
+  @ApiProperty({ description: 'The clientKey the question was sent with' })
+  @IsUUID()
+  clientKey!: string;
+}
+
+/** `not_running`: it has ended, was never asked, or is not yours. Which of these is not said. */
+export type StopTurnReply = { state: 'stopping' | 'not_running' };
+
 export class RenameChatDto {
   @ApiProperty({ maxLength: CHAT_TITLE_LENGTH })
   @IsString()
@@ -97,6 +107,7 @@ export class AssistantChatsController {
     private readonly flags: FeatureFlagsService,
     private readonly config: ConfigService,
     @Optional() private readonly whatsApp?: WhatsAppWebMessageService,
+    @Optional() private readonly stops?: TurnStopService,
   ) {}
 
   @Get()
@@ -157,6 +168,20 @@ export class AssistantChatsController {
   ask(@CurrentUser() user: RequestUser, @Body() dto: ChatMessageDto): Promise<ChatTurnReply> {
     requireCompany(user);
     return this.turns.ask(user, dto);
+  }
+
+  @Post('turns/stop')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 30 } })
+  @ApiOperation({
+    summary:
+      'Stop a question you asked that is still being answered. It stays in the chat as stopped, without an answer; a draft made by then ' +
+      'stays, and what was used counts. Ask again with a new clientKey. Papers are not stopped',
+  })
+  async stop(@CurrentUser() user: RequestUser, @Body() dto: StopTurnDto): Promise<StopTurnReply> {
+    requireCompany(user);
+    const turn = await this.chats.turnOf(user, dto.clientKey);
+    return { state: turn && this.stops?.stop(turn.id) ? 'stopping' : 'not_running' };
   }
 
   @Post('stream')

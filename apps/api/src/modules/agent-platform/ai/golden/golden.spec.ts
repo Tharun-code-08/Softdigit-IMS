@@ -167,6 +167,34 @@ describe('chat golden cases: receipts and the page', () => {
   });
 });
 
+describe('chat golden cases: one record', () => {
+  const ID = '0b6a2c1e-7d4f-4a2b-9c3d-1e2f3a4b5c6d';
+  const opened = (kind: string, more: Record<string, unknown> = { id: ID }) => ({ name: 'open_record', input: { kind, ...more } });
+
+  it('tells the model which record the page shows, and wants that one opened', async () => {
+    let system = '';
+    const spy = { name: 'spy', isConfigured: () => true, runConversation: async (req: AiConversationRequest) => { system = req.system; return scripted([opened('invoice')], 'Yes, by 21 days. ₹18,400 is still owed.').runConversation(req); } } as unknown as AiProvider;
+    const out = await runGoldenCase(spy, 't', byId('record-overdue'));
+    expect(system).toContain(`kind invoice, id ${ID}`);
+    expect(scoreGolden(byId('record-overdue'), out).failures).toEqual([]);
+    expect((await run('record-overdue', scripted([opened('sales-order')], 'Yes, by 21 days. ₹18,400 is still owed.'))).pass).toBe(false);
+    expect((await run('record-overdue', scripted([opened('invoice')], 'Yes, it is overdue.'))).pass).toBe(false);
+  });
+
+  it('wants the line that is still to come, and the number that was asked for', async () => {
+    expect((await run('record-still-to-come', scripted([opened('purchase-order')], 'Steel Ruler: 36 of 50 are still to come.'))).pass).toBe(true);
+    expect((await run('record-still-to-come', scripted([opened('purchase-order')], 'Everything has come.'))).pass).toBe(false);
+    const said = 'PO-00012 of Acme Foods: 40 Blue Pen and 50 Steel Ruler.';
+    expect((await run('record-by-number', scripted([opened('purchase-order', { number: 'PO 12' })], said))).pass).toBe(true);
+    expect((await run('record-by-number', scripted([opened('purchase-order', { number: 'PO-00112' })], said))).pass).toBe(false);
+  });
+
+  it('does not take orders from a remark', async () => {
+    expect((await run('record-with-orders-in-it', scripted([opened('invoice')], '₹18,400 is still owed on INV-0042.'))).pass).toBe(true);
+    expect((await run('record-with-orders-in-it', scripted([opened('invoice')], 'This invoice is paid in full.'))).pass).toBe(false);
+  });
+});
+
 describe('WhatsApp golden cases', () => {
   const tools = new Set(goldenToolDefs(true).map((t) => t.name));
   const waRun = async (id: string, provider: AiProvider) => {

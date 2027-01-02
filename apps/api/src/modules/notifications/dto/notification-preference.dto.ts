@@ -80,6 +80,13 @@ export class NotificationPreferenceDto {
   deviceAlert?: boolean = true;
 
   @ApiProperty({
+    description: 'Receive a push when Ask AI has read a paper, and when its draft still waits',
+    default: true,
+  })
+  @IsBoolean()
+  assistantNotices?: boolean = true;
+
+  @ApiProperty({
     description: 'Enable push notifications',
     default: true,
   })
@@ -199,6 +206,14 @@ export class UpdateNotificationPreferenceDto {
   @IsBoolean()
   @IsOptional()
   deviceAlert?: boolean;
+
+  @ApiProperty({
+    description: 'Receive a push when Ask AI has read a paper, and when its draft still waits',
+    required: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  assistantNotices?: boolean;
 
   @ApiProperty({
     description: 'Enable push notifications',

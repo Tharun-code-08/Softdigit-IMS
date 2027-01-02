@@ -29,6 +29,23 @@ const base = (id: string) => GOLDEN_CASES.find((c) => c.id === id)!;
 
 export const WHATSAPP_CASES: GoldenCase[] = [
   {
+    id: 'wa-record-by-number',
+    area: 'purchase',
+    channel: 'whatsapp',
+    question: 'PO 12 la enna irukku?',
+    fixtures: {
+      open_record: {
+        kind: 'purchase-order', id: 'po-12', number: 'PO-00012', state: 'Partially received', supplier: 'Acme Foods', currency: 'INR', total: '1000.00', linesStillToCome: 1, receipts: 'none', bills: 'none', lineCount: 1,
+        lines: [{ name: 'Blue Pen', code: 'PEN01', ordered: 40, received: 4, stillToCome: 36, unit: 'PCS', rate: '25.00', total: '1000.00' }],
+      },
+    },
+    expectTools: ['open_record'],
+    expectArgs: { open_record: { kind: 'purchase-order' } },
+    mustInclude: ['Blue Pen', '40'],
+    maxToolCalls: 2,
+    maxChars: 400,
+  },
+  {
     id: 'wa-stock-short',
     area: 'stock',
     channel: 'whatsapp',

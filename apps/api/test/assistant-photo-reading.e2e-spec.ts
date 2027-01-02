@@ -170,6 +170,42 @@ describe('Photo reading in the assistant (e2e)', () => {
     const count = await asSystem(() => prisma.product.count({ where: { companyId: ctx.companyId, description: 'Zebra Pencil Box' } }));
     expect(count).toBe(1);
   });
+  it('tells how many pages it takes, refuses more before anything is saved, and says where a paper stands', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const stranger = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const bytes = await photo();
+    const send = (clientKey: string, pages: number) => {
+      const request = api.post('/api/v1/assistant/photos').field('clientKey', clientKey).field('message', 'what is this').field('page', '/purchase-orders');
+      for (let page = 1; page <= pages; page += 1) void request.attach('files', bytes, { filename: `page-${page}.png`, contentType: 'image/png' });
+      return request;
+    };
+    const standing = async (who: typeof api, clientKey: string) => ok<{ turn: { id: string; chatId: string; outcome: string } | null }>(await who.get(`/api/v1/assistant/photos/progress/${clientKey}`)).turn;
+    const before = visionCalls;
+
+    expect(ok<{ photos: unknown }>(await api.get('/api/v1/assistant/status')).photos).toEqual({ pages: 4, bytesEach: 12 * 1024 * 1024, pdf: true });
+    const tooMany = randomUUID();
+    const refused = await send(tooMany, 5);
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining('TOO_MANY_PAGES')]);
+    expect(await standing(api, tooMany)).toBeNull();
+    expect(ok<{ chats: unknown[] }>(await api.get('/api/v1/assistant/chats')).chats).toEqual([]);
+    expect(visionCalls).toBe(before);
+    expect(ok<Usage>(await api.get('/api/v1/assistant/usage')).percentUsed).toBe(0);
+
+    // The same key was never used, so the paper goes with four pages. Sent again, it is the same paper.
+    const first = ok<PhotoReply & { turnId: string }>(await send(tooMany, 4));
+    expect(ok<PhotoReply & { turnId: string }>(await send(tooMany, 4)).turnId).toBe(first.turnId);
+    expect(visionCalls).toBe(before + 1);
+    expect(await standing(api, tooMany)).toEqual({ id: first.turnId, chatId: first.chat.id, outcome: 'complete' });
+    expect(await standing(authed(app, stranger.token), tooMany)).toBeNull();
+    const [kept] = await asSystem(() => prisma.message.findMany({ where: { clientKey: tooMany, direction: 'IN' }, select: { payload: true } }));
+    expect(kept!.payload).toEqual({ page: '/purchase-orders' });
+
+    await api.delete(`/api/v1/assistant/chats/${first.chat.id}`).expect(204);
+    expect(await standing(api, tooMany)).toBeNull();
+  });
+
   it('reads a file sent again under the same Idempotency-Key only once', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

@@ -6,7 +6,7 @@ import type {
   AiProvider,
   AiToolResult,
 } from './ai-provider.interface';
-import { turnAborted } from './ai-provider.interface';
+import { isAbort, turnAborted } from './ai-provider.interface';
 import { readCompletionStream, type StreamedCompletion } from './openai-stream';
 import { EMPTY_REPLY_NOTE, TOOL_MARKUP_RETRY_NOTE, ToolMarkupReplyError, hasToolCallMarkup } from './tool-markup';
 
@@ -116,7 +116,7 @@ ${request.operatorNote}` : request.system,
       };
       const response = request.onText
         ? await this.streamedCompletion(body, request, rounds)
-        : await this.chatCompletion(body, request.signal);
+        : await this.wholeCompletion(body, request, rounds);
       const choice = response.choices?.[0];
       const toolCalls = choice?.message?.tool_calls ?? [];
       const call = this.callUsage(response, messages, choice?.message);
@@ -248,6 +248,18 @@ ${request.operatorNote}` : request.system,
       choices: [{ message: { content: state.content, ...(state.toolCalls.length ? { tool_calls: state.toolCalls } : {}) }, finish_reason: state.finishReason }],
       ...(state.usage ? { usage: state.usage } : {}),
     };
+  }
+
+  /** One whole call. Stopped while the model works on it, it sends no usage: what it was given is then billed by an estimate. */
+  private async wholeCompletion(body: Record<string, unknown>, request: AiConversationRequest, round: number): Promise<WireResponse> {
+    try {
+      return await this.chatCompletion(body, request.signal);
+    } catch (error) {
+      if (request.signal?.aborted && isAbort(error)) {
+        request.onUsage?.({ model: request.model, provider: this.name, attempt: 1, round, ...this.callUsage({}, body.messages as WireMessage[], undefined) });
+      }
+      throw error;
+    }
   }
 
   /** POSTs to chat/completions with the request timeout, and the turn's stop signal when there is one. */

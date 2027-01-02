@@ -9,18 +9,24 @@
 export const PHONE_ABILITIES: readonly string[] = [
   // `shop_id` on GET /alerts: the newest alerts of one shop.
   'alerts-by-shop',
+  // A question or a photo in the chat takes the `page` it was asked on, for every kind of record, and keeps it when it is asked again; an answer names its `records`.
+  'ask-about-records',
   // What the phone app does in the CRM is done once for each key (`x-idempotency-key`), and a call can say when it was made.
   'crm',
   // Search and pages on every document list, people by their phone number, `shop_id` on quotes and returns, and the filters and parties of payments.
   'document-search',
   // Changing a draft order or quote: a preview of it, the refusal RECORD_CHANGED, and the GST of lines sent without a rate.
   'edit-drafts',
+  // POST /assistant/photos takes `background`: the paper is read after the upload was answered, a notification says when it is done, and the setting `assistantNotices` switches its push off.
+  'paper-jobs',
   // POST /products without productCode gives the product the next code of the company's series.
   'product-code',
   // PATCH /products/:id/shops/:shopId/levels sets the minimum, maximum and reorder quantity of one shop.
   'product-levels',
   // POST /payments/:id/reverse takes a customer receipt back, and no figure or list counts it as received any more.
   'reverse-receipt',
+  // POST /assistant/chats/turns/stop stops a question by its `clientKey`, and the progress of a question says in words what it looks at.
+  'stop-question',
   // GET /pos/sales, the bills of the till on one day.
   'till-sales',
 ];
