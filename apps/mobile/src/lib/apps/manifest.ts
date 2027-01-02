@@ -29,13 +29,17 @@ export type PhoneLink = {
    * right that this person need not have, so it counts as open to them unless the company or the plan leaves it out.
    */
   fallback?: { module?: string; permission?: string; besideRight?: true };
+  /** The same of the link itself and of its job. */
+  besideRight?: true;
+  /** Only with a server that knows this (lib/server-can). */
+  needs?: string;
   /** The office can switch this page off for phones (`phoneOff`). */
   phoneSwitch?: PhoneSwitch;
   /**
    * What can be made new here: what the job is called (lib/apps/jobs), its page, and the rights of which any one is enough. Its module and its
-   * switch are those of this link.
+   * switch are those of this link. `reads`: a module of which the form reads something, so that it cannot be used while that is off for everybody.
    */
-  create?: { label: string; route: Href; rights: readonly string[] };
+  create?: { label: string; route: Href; rights: readonly string[]; reads?: string };
 };
 
 export type PhoneSection = {
@@ -160,6 +164,8 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'What customers were billed, and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read', create: { label: 'New bill', route: r('/invoices/new'), rights: BILLS } },
           { id: 'credit-notes', webId: 'credit-notes', label: 'Credit notes', description: 'Credit given to customers', icon: 'return-down-back-outline', route: r('/credit-notes'), module: 'invoices', permission: 'shop:read' },
+          // No webId: the website has these accounts among all those of the books.
+          { id: 'cash-bank', label: 'Cash and bank', description: 'What is in each account, and what came in and went out', icon: 'wallet-outline', route: r('/cash-bank'), module: 'accounting', permission: 'accounting:report' },
           // The till stays in Inventory: what it took is counted here, and its pages lead here.
           { id: 'store-closing', webId: 'store-closing', label: 'Store closing', description: 'Count the cash and close the day', icon: 'lock-closed-outline', route: r('/store-closing'), module: 'payments', permission: 'shop:read' },
           { id: 'payments', webId: 'payments', label: 'Payments received', description: 'What customers have paid, and by what', icon: 'cash-outline', route: r('/payments'), module: 'payments', permission: 'shop:read', create: { label: 'Receive payment', route: r('/pick-bill?side=customer'), rights: BILLS } },
@@ -172,6 +178,8 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'supplier-bills', webId: 'supplier-bills', label: 'Supplier bills', description: 'Bills and expenses, and what you still owe', icon: 'document-text-outline', route: r('/accounting/bills?side=supplier'), module: 'supplier-bills', permission: 'shop:read', create: { label: 'Supplier bill', route: r('/supplier-bills/new'), rights: BILLS } },
           { id: 'supplier-payments', webId: 'supplier-payments', label: 'Payments made', description: 'What you have paid suppliers', icon: 'card-outline', route: r('/supplier-payments'), module: 'supplier-payments', permission: 'shop:read', create: { label: 'Pay a supplier', route: r('/pick-bill?side=supplier'), rights: BILLS } },
+          // No webId: the website has no page of them yet. For whoever may write a supplier bill, also without the right to read the books.
+          { id: 'cash-expenses', label: 'Cash expenses', description: 'Small things paid in cash, such as tea or a taxi', icon: 'cafe-outline', route: r('/cash-expenses'), module: 'accounting', permission: 'billing:write', besideRight: true, fallback: { module: 'accounting', permission: 'shop:write', besideRight: true }, needs: 'cash-expense', create: { label: 'Cash expense', route: r('/cash-expenses/new'), rights: BILLS, reads: 'supplier-bills' } },
           { id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', create: NEW_SUPPLIER },
         ],
       },

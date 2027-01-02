@@ -2,12 +2,15 @@
  * What a bill's e-invoice (its number from the GST portal) means for someone about to hand the bill over. Pure rules,
  * tested in einvoice.test.ts.
  */
-export type EinvoiceSummary = { status: string; errorMessage: string | null };
+/** `irn`: its long number, with the receipt of the portal for it. Only on the bill itself, not in a list. */
+export type EinvoiceSummary = { status: string; errorMessage: string | null; irn?: string; ackNumber?: string; ackDate?: string };
+
+const textIn = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 
 export function toEinvoice(raw: unknown): EinvoiceSummary | null {
-  const e = raw as { status?: unknown; errorMessage?: unknown } | null | undefined;
+  const e = raw as Partial<Record<keyof EinvoiceSummary, unknown>> | null | undefined;
   if (!e || typeof e.status !== 'string') return null;
-  return { status: e.status, errorMessage: typeof e.errorMessage === 'string' && e.errorMessage.trim() ? e.errorMessage.trim() : null };
+  return { status: e.status, errorMessage: textIn(e.errorMessage) ?? null, irn: textIn(e.irn), ackNumber: textIn(e.ackNumber), ackDate: textIn(e.ackDate) };
 }
 
 /**
@@ -15,6 +18,9 @@ export function toEinvoice(raw: unknown): EinvoiceSummary | null {
  * a record of its own, so the bill does not change with it.
  */
 export const paperVersion = ({ updatedAt, status, einvoice }: { updatedAt?: string; status: string; einvoice?: EinvoiceSummary | null }): string => [updatedAt ?? status, einvoice?.status].filter(Boolean).join(' ');
+
+/** The portal has given it one that still counts. */
+export const hasPortalNumber = (einvoice: EinvoiceSummary | null | undefined): boolean => einvoice?.status === 'GENERATED';
 
 export type EinvoiceNotice = { title: string; message: string };
 

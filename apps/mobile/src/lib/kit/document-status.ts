@@ -17,6 +17,8 @@ const MONEY = { REVERSED: is('Reversed', 'danger') };
 
 const WORDS = {
   approval: { PENDING: is('Pending', 'warning'), APPROVED: is('Approved'), REJECTED: is('Rejected', 'danger') },
+  /** A draft of one is only what its approver has sent back. */
+  'cash-expense': { DRAFT: is('Sent back', 'danger'), PENDING_APPROVAL: is('Waiting for approval', 'info'), POSTED: is('Posted'), CANCELLED: cancelled },
   'credit-note': { DRAFT: draft, ISSUED: is('Issued', 'info'), APPLIED: is('Applied'), VOID: is('Void', 'danger') },
   'customer-return': { DRAFT: draft, POSTED: is('Posted'), SUBMITTED: is('Submitted', 'info'), ACKNOWLEDGED: is('Acknowledged', 'info'), DONE: is('Completed'), CANCELLED: cancelled },
   'damage-report': POSTED_ONCE,

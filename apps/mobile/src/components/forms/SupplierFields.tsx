@@ -1,8 +1,10 @@
 import { CompanyFields } from '@/components/CompanyFields';
 import { FormSection } from '@/components/FormSection';
 import type { FormPart } from '@/components/forms/form-part';
+import { GstinCheck } from '@/components/forms/GstinCheck';
 import { StateField, TextField, YesNoField } from '@/components/kit/Fields';
 import type { CompanyField, StoredFields } from '@/lib/company-fields';
+import { addressFrom, nameFrom } from '@/lib/gstin';
 import type { SupplierEntry } from '@/lib/supplier-form';
 
 /** The fields of a supplier. Bank details and TDS stay on the website. */
@@ -27,6 +29,7 @@ export function SupplierFields({ form, own, stored, isChange = false, isOneTime 
 
       <FormSection title="Tax">
         <TextField label="GSTIN" {...field('taxId')} autoCapitalize="characters" autoCorrect={false} maxLength={15} hint="It decides the GST on their bills." />
+        <GstinCheck gstin={form.values.taxId} disabled={locked} onUse={(found) => form.set(({ supplierName }) => ({ ...addressFrom(found), supplierName: nameFrom(found, supplierName) }))} />
       </FormSection>
 
       <FormSection title="Address">

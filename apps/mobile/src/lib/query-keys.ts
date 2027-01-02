@@ -166,7 +166,7 @@ export const reportKeys = {
  * What is worked out from bills, payments, credit, the cash of a day and the cost of what was sold: the money of the Accounting home and of one
  * customer or supplier, statements, the ageing, and the reports from the books. Whoever changes one of those has all of these read again.
  */
-export const MONEY_FIGURES = [['finance-overview'], ['party-finance'], ['statement'], ['aging'], ['profit-and-loss'], ['balance-sheet']] as const;
+export const MONEY_FIGURES = [['finance-overview'], ['party-finance'], ['statement'], ['aging'], ['profit-and-loss'], ['balance-sheet'], ['cash-book']] as const;
 
 /** What the search over everything has found. */
 export const searchKeys = {

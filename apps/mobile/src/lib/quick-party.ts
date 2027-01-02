@@ -1,6 +1,7 @@
-import { customerBody, EMPTY_CUSTOMER, GSTIN } from '@/lib/customer-form';
+import { customerBody, EMPTY_CUSTOMER } from '@/lib/customer-form';
 import type { FieldErrors } from '@/lib/errors';
 import { ABOUT_FIELDS } from '@/lib/company-fields';
+import { gstinProblem } from '@/lib/gstin';
 import { EMPTY_SUPPLIER, supplierBody } from '@/lib/supplier-form';
 
 /**
@@ -25,11 +26,11 @@ export function startOf(typed: string, shopId: string): QuickParty {
 
 /** What is wrong, by the fields of the window. */
 export function quickProblems({ name, taxId, shopId }: QuickParty, needsShop: boolean): FieldErrors {
-  const gstin = taxId.trim().toUpperCase();
+  const gstin = gstinProblem(taxId);
   return {
     ...(needsShop && !shopId ? { shopId: 'Choose the shop' } : {}),
     ...(name.trim().length < 2 ? { name: 'Enter the name' } : {}),
-    ...(gstin && !GSTIN.test(gstin) ? { taxId: 'A GSTIN has 15 characters, like 29ABCDE1234F1Z5' } : {}),
+    ...(gstin ? { taxId: gstin } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asksForMore, quickBody, quickProblems, startOf } from './quick-party';
 
-const party = { name: 'Ravi Stores', phone: '98765 43210', taxId: '29abcde1234f1z5', state: 'Karnataka', shopId: 'main' };
+const party = { name: 'Ravi Stores', phone: '98765 43210', taxId: '29abcde1234f1zw', state: 'Karnataka', shopId: 'main' };
 
 describe('adding somebody from inside a form', () => {
   it('starts with what was searched for', () => {
@@ -17,8 +17,8 @@ describe('adding somebody from inside a form', () => {
   });
 
   it('sends what the full form sends', () => {
-    expect(quickBody('customer', party)).toEqual({ customerName: 'Ravi Stores', phone: '98765 43210', taxId: '29ABCDE1234F1Z5', state: 'Karnataka', shopId: 'main' });
-    expect(quickBody('supplier', { ...party, phone: '', state: '' })).toEqual({ supplierName: 'Ravi Stores', taxId: '29ABCDE1234F1Z5' });
+    expect(quickBody('customer', party)).toEqual({ customerName: 'Ravi Stores', phone: '98765 43210', taxId: '29ABCDE1234F1ZW', state: 'Karnataka', shopId: 'main' });
+    expect(quickBody('supplier', { ...party, phone: '', state: '' })).toEqual({ supplierName: 'Ravi Stores', taxId: '29ABCDE1234F1ZW' });
   });
 
   it('leads to the full form when the company asks for more', () => {

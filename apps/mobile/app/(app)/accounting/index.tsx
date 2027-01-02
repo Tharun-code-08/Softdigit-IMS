@@ -13,6 +13,7 @@ import { useJobs } from '@/hooks/use-apps';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { MAIN_JOBS } from '@/lib/apps/jobs';
 import { Card, EmptyState, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
+import { useActionContext } from '@/hooks/use-actions';
 import { useFinanceOverview } from '@/hooks/use-finance-overview';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useListShop } from '@/hooks/use-shop-scope';
@@ -33,6 +34,7 @@ export default function AccountingHome() {
   const config = useMobileConfig();
   const role = useAuthStore((s) => s.user?.role);
   const jobs = useJobs('accounting').slice(0, MAIN_JOBS);
+  const seesAccounts = useActionContext().sees('cash-bank');
   const currency = config.data?.regional?.currency ?? 'INR';
   const money = (v: string | null | undefined) => formatMoney(v ?? 0, currency);
   const o = query.data;
@@ -61,12 +63,7 @@ export default function AccountingHome() {
             {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} opens="customer bills" /> : null}
             {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} opens="supplier bills" /> : null}
 
-            {o.books ? (
-              <Card style={styles.card}>
-                <Muted style={styles.cardTitle}>Cash and bank</Muted>
-                <Text style={[styles.big, isNegative(o.books.cashAndBank) && styles.negative]}>{money(o.books.cashAndBank)}</Text>
-              </Card>
-            ) : null}
+            {o.books ? <CashCard amount={money(o.books.cashAndBank)} isBelow={isNegative(o.books.cashAndBank)} isOpen={seesAccounts} /> : null}
             {o.stockValue !== null ? (
               <Card style={styles.card}>
                 <Muted style={styles.cardTitle}>Stock value</Muted>
@@ -121,6 +118,25 @@ function SideCard({ title, icon, side, money, settledLabel, route, opens }: { ti
   );
 }
 
+/** `isOpen`: this person may see the accounts behind it. */
+function CashCard({ amount, isBelow, isOpen }: { amount: string; isBelow: boolean; isOpen: boolean }) {
+  const body = (
+    <Card style={styles.card}>
+      <View style={styles.cardLine}>
+        <Muted style={[styles.cardTitle, styles.flex]}>Cash and bank</Muted>
+        {isOpen ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}
+      </View>
+      <Text style={[styles.big, isBelow && styles.negative]}>{amount}</Text>
+    </Card>
+  );
+  if (!isOpen) return body;
+  return (
+    <Pressable onPress={() => router.push('/cash-bank' as Href)} accessibilityRole="button" accessibilityLabel={`Cash and bank: ${amount}. Open the accounts`}>
+      {body}
+    </Pressable>
+  );
+}
+
 function OverdueList({ title, items, money, side }: { title: string; items: OverdueItem[]; money: (v: string) => string; side: 'receive' | 'pay' }) {
   if (!items.length) return null;
   return (
@@ -157,6 +173,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   card: { gap: spacing.xs },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
+  cardLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cardTitle: { fontSize: typography.size.sm, fontWeight: '600' },
   big: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   small: { fontSize: typography.size.xs, marginBottom: spacing.xs },

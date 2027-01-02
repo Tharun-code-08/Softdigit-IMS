@@ -86,6 +86,11 @@ describe('gateFor', () => {
     expect(gateFor('journal-entries', input({ config }))).toMatchObject({ kind: 'blocked' });
   });
 
+  it('opens cash expenses to somebody who may save one and not read the books, and the page itself says when accounting is off', () => {
+    const config = { modules: { accounting: { usable: false, blockedBy: 'permission' } } };
+    expect([gateFor('cash-expenses', input({ config })), gateFor('cash-bank', input({ config }))]).toEqual([{ kind: 'open' }, { kind: 'open' }]);
+  });
+
   it('opens what is low to somebody who may see stock and no reports, and the movements only with the reports', () => {
     const config = { modules: { reports: { usable: false, blockedBy: 'permission' } } };
     expect(gateFor('low-stock', input({ config }))).toEqual({ kind: 'open' });

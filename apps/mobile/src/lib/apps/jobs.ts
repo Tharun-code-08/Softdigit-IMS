@@ -19,7 +19,7 @@ export const JOB_LINKS: Readonly<Record<JobApp, readonly string[]>> = {
     'pos', 'goods-receipts', 'goods-issues', 'stock-transfers', 'stock-count', 'products', 'purchase-orders', 'sales-orders', 'quotations', 'material-requests', 'damaged-stock', 'returns',
     'supplier-returns', 'customers', 'suppliers',
   ],
-  accounting: ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'acc-customers', 'acc-suppliers'],
+  accounting: ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'cash-expenses', 'acc-customers', 'acc-suppliers'],
 };
 
 /** So many stand on a Home, and as tiles in the window of the "+". */

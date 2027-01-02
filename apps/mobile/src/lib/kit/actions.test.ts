@@ -9,7 +9,7 @@ import { DELIVERY_NOTE_ACTIONS } from './actions/delivery-note';
 import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type EwayBillFacts } from './actions/eway-bill';
 import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS, receiptIsOver } from './actions/goods-receipt';
-import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
+import { ASK_PORTAL, canAskPortal, INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { INVITATION_ACTIONS, type InvitationFacts } from './actions/invitation';
 import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
@@ -159,6 +159,16 @@ describe('a bill', () => {
     expect(voidHint(bill({ einvoice: einvoice('GENERATED') }), person())).toMatch(/e-invoice on the website/);
     const paid = bill({ status: 'PAID', paidValue: 100 });
     expect([voidHint(paid, withRights('shop:read')), voidHint(paid, person({ isReadOnly: true })), voidHint(bill({ status: 'VOID' }), person())]).toEqual([null, null, null]);
+  });
+
+  it('is asked for again at the portal only when it was refused, by whoever may', () => {
+    const refused = bill({ einvoice: einvoice('FAILED') });
+    expect([canAskPortal(refused, person()), canAskPortal(refused, withRights('compliance:write'))]).toEqual([true, true]);
+    for (const status of ['PENDING', 'GENERATED', 'CANCELLED']) expect(canAskPortal(bill({ einvoice: einvoice(status) }), person())).toBe(false);
+    expect([canAskPortal(bill(), person()), canAskPortal({ ...refused, status: 'VOID' }, person()), canAskPortal(refused, withRights('shop:write')), canAskPortal(refused, person({ off: ['compliance'] })), canAskPortal(refused, person({ isReadOnly: true }))]).toEqual([false, false, false, false, false]);
+    expect([ASK_PORTAL.stands?.(refused), ASK_PORTAL.stands?.(bill({ einvoice: einvoice('PENDING') })), ASK_PORTAL.stands?.(null)]).toEqual(['open', 'done', 'open']);
+    // It can be refused again, and then the next time needs a key of its own.
+    expect(ASK_PORTAL.isRepeatable).toBe(true);
   });
 
   it('was voided by oneself only with the same reason and the same person', () => {

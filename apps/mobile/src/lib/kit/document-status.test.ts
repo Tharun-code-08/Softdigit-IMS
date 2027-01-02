@@ -14,6 +14,7 @@ function codesOf(name: string): string[] {
 /** What the server writes into each kind. Payments have no code: they say when they were taken back. */
 const ENUMS: Record<Exclude<DocumentKind, 'payment' | 'supplier-payment'>, string> = {
   approval: 'ApprovalStatus',
+  'cash-expense': 'JournalEntryStatus',
   'credit-note': 'CreditNoteStatus',
   'customer-return': 'ReturnStatus',
   'damage-report': 'DocumentStatus',
