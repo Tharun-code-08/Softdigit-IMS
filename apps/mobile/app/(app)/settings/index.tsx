@@ -7,6 +7,7 @@ import { getWebOrigin } from '@/api/client';
 import { PlanCard } from '@/components/PlanCard';
 import { WorkingShopSheet } from '@/components/WorkingShopSheet';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useWaitingWork } from '@/hooks/use-waiting-work';
 import { useAuthStore } from '@/store/authStore';
@@ -31,6 +32,7 @@ import { reportError } from '@/lib/error-reporting';
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
   const readOnly = useReadOnlyPlan();
+  const hasPeople = useServerCan('people');
   const lockOn = useLockStore((s) => lockActive(s.settings, s.canLock));
   const lockAfter = useLockStore((s) => s.settings.lockAfterMinutes);
   const canLock = useLockStore((s) => s.canLock);
@@ -137,6 +139,15 @@ export default function SettingsScreen() {
               title="Business details"
               subtitle="Name, GSTIN and address on your bills"
               onPress={() => router.push('/settings/business' as Href)}
+            />
+          ) : null}
+          {/* Also once the plan has ended: switching somebody off goes on working. */}
+          {hasPeople && hasPermission(user, 'user:manage') ? (
+            <ListRow
+              left={<IconCircle name="people-outline" tone="default" size={36} />}
+              title="People"
+              subtitle="Who works here, their role and shop, invitations"
+              onPress={() => router.push('/people' as Href)}
             />
           ) : null}
           {hasPermission(user, 'product:read') ? (

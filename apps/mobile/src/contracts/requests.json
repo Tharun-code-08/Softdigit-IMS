@@ -10,6 +10,11 @@
     "body": { "supplierName": "{name}", "contactPerson": "Meena", "phone": "98400 54321", "city": "Chennai", "paymentTerms": "Net 30" }
   },
   {
+    "name": "invitation",
+    "path": "/users/invite",
+    "body": { "email": "{email}", "name": "Anil", "roleId": "SALES", "shopId": "{shopId}" }
+  },
+  {
     "name": "product",
     "path": "/products",
     "body": {

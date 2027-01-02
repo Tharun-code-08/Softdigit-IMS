@@ -10,8 +10,10 @@ import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type Ewa
 import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
+import { INVITATION_ACTIONS, type InvitationFacts } from './actions/invitation';
 import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
+import { PERSON_ACTIONS, type PersonFacts } from './actions/person';
 import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
@@ -475,10 +477,59 @@ describe('a request for approval', () => {
   });
 });
 
+describe('somebody who works in the company', () => {
+  const ravi = (more: Partial<PersonFacts> = {}): PersonFacts => ({ id: 'ravi', name: 'Ravi', isActive: true, mayManage: true, change: 'role-or-shop', hasOtherShops: true, canSwitchOn: true, ...more });
+  const nobody = { mayManage: false, change: null, hasOtherShops: false } as const;
+  const stands = (id: 'switch-on' | 'switch-off') => PERSON_ACTIONS.find((action) => action.id === id)?.step?.stands;
+
+  it('is changed or switched off, and switched on again', () => {
+    expect(offer(PERSON_ACTIONS, ravi())).toEqual(['change', ['other-shops', 'switch-off']]);
+    expect(offer(PERSON_ACTIONS, ravi({ isActive: false }))).toEqual(['switch-on', ['change', 'other-shops']]);
+    expect(offer(PERSON_ACTIONS, ravi({ isActive: false, canSwitchOn: false, change: null, hasOtherShops: false }))).toEqual([null, []]);
+    expect(offer(PERSON_ACTIONS, ravi(nobody))).toEqual([null, []]);
+    expect(offer(PERSON_ACTIONS, ravi(), withRights('shop:write'))).toEqual([null, []]);
+  });
+
+  it('has a button that names what can be changed', () => {
+    expect((['role-or-shop', 'role', 'shop'] as const).map((change) => actionsFor(PERSON_ACTIONS, ravi({ change }), person()).main?.label)).toEqual(['Change role or shop', 'Change role', 'Change home shop']);
+  });
+
+  it('is only switched off once the plan has ended', () => {
+    expect(offer(PERSON_ACTIONS, ravi(), person({ isReadOnly: true }))).toEqual([null, ['switch-off']]);
+    expect(offer(PERSON_ACTIONS, ravi({ isActive: false }), person({ isReadOnly: true }))).toEqual([null, []]);
+  });
+
+  it('stands as asked after a lost answer, or is gone', () => {
+    expect([stands('switch-off')?.(ravi({ isActive: false })), stands('switch-off')?.(ravi()), stands('switch-off')?.(null)]).toEqual(['done', 'open', 'other']);
+    expect([stands('switch-on')?.(ravi()), stands('switch-on')?.(ravi({ isActive: false })), stands('switch-on')?.(null)]).toEqual(['done', 'open', 'other']);
+  });
+});
+
+describe('an invitation', () => {
+  const invitation = (more: Partial<InvitationFacts> = {}): InvitationFacts => ({ id: 'i', email: 'anil@shop.in', role: 'SALES', mayGive: true, ...more });
+  const admin = person({ me: { id: 'me', role: 'ADMIN' } });
+
+  it('is sent again by whoever gives the role, and cancelled, but one to be an Owner only by an Owner', () => {
+    expect(offer(INVITATION_ACTIONS, invitation(), admin)).toEqual(['send-again', ['cancel']]);
+    expect(offer(INVITATION_ACTIONS, invitation({ role: 'ACCOUNTANT', mayGive: false }), admin)).toEqual([null, ['cancel']]);
+    expect(offer(INVITATION_ACTIONS, invitation({ role: 'OWNER', mayGive: false }), admin)).toEqual([null, []]);
+    expect(offer(INVITATION_ACTIONS, invitation({ role: 'OWNER' }))).toEqual(['send-again', ['cancel']]);
+  });
+
+  it('is only cancelled once the plan has ended', () => {
+    expect(offer(INVITATION_ACTIONS, invitation(), person({ isReadOnly: true }))).toEqual([null, ['cancel']]);
+  });
+
+  it('that is no longer open was cancelled, unless the person has come', () => {
+    const stands = INVITATION_ACTIONS.find(({ id }) => id === 'cancel')?.step?.stands;
+    expect([stands?.(null), stands?.(invitation({ hasJoined: true })), stands?.(invitation())]).toEqual(['done', 'other', 'open']);
+  });
+});
+
 describe('every kind', () => {
   const ALL: Record<string, readonly RecordAction<never>[]> = {
     approval: APPROVAL_ACTIONS, 'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
-    'goods-issue': GOODS_ISSUE_ACTIONS, 'goods-receipt': GOODS_RECEIPT_ACTIONS, invoice: INVOICE_ACTIONS, 'material-request': MATERIAL_REQUEST_ACTIONS, payment: PAYMENT_ACTIONS, 'pos-shift': POS_SHIFT_ACTIONS,
+    'goods-issue': GOODS_ISSUE_ACTIONS, 'goods-receipt': GOODS_RECEIPT_ACTIONS, invitation: INVITATION_ACTIONS, invoice: INVOICE_ACTIONS, 'material-request': MATERIAL_REQUEST_ACTIONS, payment: PAYMENT_ACTIONS, person: PERSON_ACTIONS, 'pos-shift': POS_SHIFT_ACTIONS,
     'purchase-order': PURCHASE_ORDER_ACTIONS, 'sales-order': SALES_ORDER_ACTIONS, 'sales-quotation': QUOTATION_ACTIONS, 'stock-count': STOCK_COUNT_ACTIONS, 'stock-transfer': STOCK_TRANSFER_ACTIONS,
     'store-day': STORE_DAY_ACTIONS, supplier: SUPPLIER_ACTIONS, 'supplier-bill': SUPPLIER_BILL_ACTIONS, 'supplier-payment': SUPPLIER_PAYMENT_ACTIONS, 'supplier-return': SUPPLIER_RETURN_ACTIONS,
   };
@@ -491,7 +542,7 @@ describe('every kind', () => {
   it('has a key for each time where a step sends an email, or can come again after it was sent back', () => {
     const again = Object.entries(ALL).flatMap(([kind, actions]) => actions.filter(({ step }) => step?.isRepeatable).map(({ id }) => `${kind} ${id}`));
     expect(again.sort()).toEqual([
-      'eway-bill change-vehicle', 'invoice email', 'material-request submit', 'payment email', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
+      'eway-bill change-vehicle', 'invoice email', 'material-request submit', 'payment email', 'person switch-off', 'person switch-on', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
       'store-day submit', 'supplier-payment email', 'supplier-return email-again', 'supplier-return submit',
     ]);
     // What the record does not show can only be tried again, so it needs such a key.
