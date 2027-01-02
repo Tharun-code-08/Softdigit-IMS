@@ -32,7 +32,7 @@ describe('Report: inventory (e2e)', () => {
   it('lists every product with its stock on hand and minimum, by product code', async () => {
     if (!E2E_DB_ENABLED) return;
     const rows = await inventory(main);
-    expect(rows.every((r) => r.shop_id === main.shopId && r.uom === 'PCS' && r.shop_name.startsWith('E2E Plant'))).toBe(true);
+    expect(rows.every((r) => r.shop_id === main.shopId && r.uom === 'pcs' && r.shop_name.startsWith('E2E Plant'))).toBe(true);
     expect(figures(rows)).toEqual(
       [
         { code: main.productA.code, stock: EXPECTED.widgetA.onHand, min: EXPECTED.widgetA.minStock, category: 'e2e' },

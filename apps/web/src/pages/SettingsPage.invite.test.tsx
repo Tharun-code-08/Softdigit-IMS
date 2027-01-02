@@ -7,6 +7,13 @@ import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { SettingsPage } from './SettingsPage';
 
+// The switch measures itself; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api, applyAccessToken: vi.fn() }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));

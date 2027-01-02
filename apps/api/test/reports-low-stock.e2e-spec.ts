@@ -53,7 +53,7 @@ describe('Report: low stock (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const { rows } = unwrap<{ rows: (LowRow & { shop_id: string; shop_name: string; uom: string })[] }>((await main.api.get('/api/v1/reports/low-stock?page=1&limit=25').expect(200)).body);
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(row).toMatchObject({ shop_id: main.shopId, shop_name: expect.stringMatching(/^E2E Plant/), uom: 'PCS' });
+    for (const row of rows) expect(row).toMatchObject({ shop_id: main.shopId, shop_name: expect.stringMatching(/^E2E Plant/), uom: 'pcs' });
     for (const row of await lowStock(main)) expect(row).not.toHaveProperty('shop_name');
   });
 

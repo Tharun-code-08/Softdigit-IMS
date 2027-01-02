@@ -7,7 +7,7 @@ import { OutboxService } from '../src/common/event-platform/outbox.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, login, todayDateString, unwrap } from './helpers/e2e-http';
+import { authed, grLineItem, login, todayDateString, unwrap } from './helpers/e2e-http';
 import { settleRelay } from './helpers/relay';
 import { receive } from './helpers/report-fixture';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
@@ -102,7 +102,7 @@ describe('Low stock is told when it happens (e2e)', () => {
     const first = await notices();
     expect(first.map((notice) => notice.userId).sort()).toEqual([ctx.user.id, manager.id].sort());
     for (const notice of first) {
-      expect(notice).toMatchObject({ type: 'LOW_STOCK', title: 'Low stock', message: `Basmati rice: 9 PCS left in ${shopName}, minimum 10.`, referenceType: 'product', referenceId: rice, deepLink: `/products/${rice}` });
+      expect(notice).toMatchObject({ type: 'LOW_STOCK', title: 'Low stock', message: `Basmati rice: 9 pcs left in ${shopName}, minimum 10.`, referenceType: 'product', referenceId: rice, deepLink: `/products/${rice}` });
     }
 
     ok(await askToSell(cashier.api, rice, 1));
@@ -143,7 +143,13 @@ describe('Low stock is told when it happens (e2e)', () => {
     ok(await api.post(`/api/v1/returns/supplier/${ret.id}/acknowledge`));
 
     const batch = await product('Batch', 0, 5);
-    await receive(app, ctx, batch, 6, 10);
+    const ofBatch = ok<Row>(
+      await api.post('/api/v1/goods-receipts').send({
+        grDate: todayDateString(), shopId: ctx.shopId, supplierName: 'Report Supplier',
+        items: [{ ...grLineItem({ productId: batch, storageLocationId: ctx.storageLocationId, quantity: 6, purchaseRate: 10 }), batchNumber: 'B-1' }],
+      }),
+    );
+    ok(await api.post(`/api/v1/goods-receipts/${ofBatch.id}/post`));
     const lot = await asSystem(() => prisma.inventoryLot.findFirstOrThrow({ where: { productId: batch } }));
     ok(await api.post(`/api/v1/inventory-lots/${lot.id}/scrap`).send({ reason: 'spoilt' }));
 

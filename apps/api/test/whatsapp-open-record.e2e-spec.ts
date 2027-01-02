@@ -1,6 +1,6 @@
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString } from './helpers/e2e-http';
-import { WhatsAppShop } from './whatsapp-cases/harness';
+import { asSystem, WhatsAppShop } from './whatsapp-cases/harness';
 
 /** "What is on PO 1?" on WhatsApp: the order is opened as the person who is linked, and the answer comes from it. Only the model is a stand-in. */
 const describeDb = E2E_DB_ENABLED ? describe : describe.skip;
@@ -32,7 +32,8 @@ describeDb('WhatsApp: what is on an order (e2e)', () => {
     expect(reply).toContain('37 Blue Pen');
 
     // The second store has a number one of its own by now: the person is asked which, and the store's name settles it.
-    await order(shop.secondShopId, 12);
+    const { id } = await order(shop.secondShopId, 12);
+    await asSystem(() => shop.prisma.purchaseOrderHeader.update({ where: { id }, data: { poNumber: 'PO-00001' } }));
     const both = await shop.call('open_record', { kind: 'purchase-order', number: 'PO 1' });
     expect(JSON.parse(both.told)).toEqual({ clarify: expect.stringMatching(/Main Store.*Second Store|Second Store.*Main Store/) });
     const named = await shop.call('open_record', { kind: 'purchase-order', number: 'PO 1', shop_id: 'Second Store' });

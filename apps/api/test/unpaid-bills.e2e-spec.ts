@@ -25,31 +25,34 @@ describe('Unpaid bills (e2e)', () => {
     if (app) await app.close();
   });
 
-  it.each(['invoices', 'supplier-bills'] as const)('narrows the %s to those with something left to pay', async (list) => {
-    if (!E2E_DB_ENABLED) return;
-    const tag = uniqueCode('UNP');
-    const date = new Date(todayDateString());
-    const second = await prisma.shop.create({ data: { companyId: a.companyId, shopNumber: `${tag}-2`.slice(0, 20), shopName: 'Second', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `${tag.toLowerCase()}@e2e.local` } });
-    const make = async (ctx: WorkflowContext, number: string, status: (typeof STATES)[number], shopId = ctx.shopId) => {
-      if (list === 'invoices') await prisma.invoiceHeader.create({ data: { invoiceNumber: number, invoiceDate: date, customerId: ctx.customerId, shopId, status, totalValue: 100 } });
-      else await prisma.supplierBillHeader.create({ data: { billNumber: number, billDate: date, supplierId: ctx.supplierId, shopId, status, totalValue: 100 } });
-    };
-    for (const status of STATES) await make(a, `${tag}-${status}`, status);
-    await make(a, `${tag}-FAR`, 'ISSUED', second.id);
-    await make(b, `${tag}-ELSEWHERE`, 'ISSUED');
+  // Not it.each: the test kit gives only plain tests their access to the database.
+  for (const list of ['invoices', 'supplier-bills'] as const) {
+    it(`narrows the ${list} to those with something left to pay`, async () => {
+      if (!E2E_DB_ENABLED) return;
+      const tag = uniqueCode('UNP');
+      const date = new Date(todayDateString());
+      const second = await prisma.shop.create({ data: { companyId: a.companyId, shopNumber: `${tag}-2`.slice(0, 20), shopName: 'Second', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `${tag.toLowerCase()}@e2e.local` } });
+      const make = async (ctx: WorkflowContext, number: string, status: (typeof STATES)[number], shopId = ctx.shopId) => {
+        if (list === 'invoices') await prisma.invoiceHeader.create({ data: { invoiceNumber: number, invoiceDate: date, customerId: ctx.customerId, shopId, status, totalValue: 100 } });
+        else await prisma.supplierBillHeader.create({ data: { billNumber: number, billDate: date, supplierId: ctx.supplierId, shopId, status, totalValue: 100 } });
+      };
+      for (const status of STATES) await make(a, `${tag}-${status}`, status);
+      await make(a, `${tag}-FAR`, 'ISSUED', second.id);
+      await make(b, `${tag}-ELSEWHERE`, 'ISSUED');
 
-    const api = authed(app, a.token);
-    const numbers = async (query: object) =>
-      unwrap<{ invoiceNumber?: string; billNumber?: string }[]>((await api.get(`/api/v1/${list}`).query({ search: tag, take: 100, ...query }).expect(200)).body)
-        .map((row) => (row.invoiceNumber ?? row.billNumber ?? '').slice(tag.length + 1))
-        .sort();
+      const api = authed(app, a.token);
+      const numbers = async (query: object) =>
+        unwrap<{ invoiceNumber?: string; billNumber?: string }[]>((await api.get(`/api/v1/${list}`).query({ search: tag, take: 100, ...query }).expect(200)).body)
+          .map((row) => (row.invoiceNumber ?? row.billNumber ?? '').slice(tag.length + 1))
+          .sort();
 
-    expect(await numbers({ unpaid: true })).toEqual(['FAR', 'ISSUED', 'PARTIALLY_PAID']);
-    expect(await numbers({ unpaid: true, shop_id: a.shopId })).toEqual(['ISSUED', 'PARTIALLY_PAID']);
-    expect(await numbers({ unpaid: true, search: `${tag}-PART` })).toEqual(['PARTIALLY_PAID']);
-    expect(await numbers({ unpaid: true, status: 'PAID' })).toEqual([]);
-    expect(await numbers({ unpaid: false })).toHaveLength(6);
-    expect(await numbers({})).toHaveLength(6);
-    await api.get(`/api/v1/${list}`).query({ unpaid: true, shop_id: b.shopId }).expect(403);
-  });
+      expect(await numbers({ unpaid: true })).toEqual(['FAR', 'ISSUED', 'PARTIALLY_PAID']);
+      expect(await numbers({ unpaid: true, shop_id: a.shopId })).toEqual(['ISSUED', 'PARTIALLY_PAID']);
+      expect(await numbers({ unpaid: true, search: `${tag}-PART` })).toEqual(['PARTIALLY_PAID']);
+      expect(await numbers({ unpaid: true, status: 'PAID' })).toEqual([]);
+      expect(await numbers({ unpaid: false })).toHaveLength(6);
+      expect(await numbers({})).toHaveLength(6);
+      await api.get(`/api/v1/${list}`).query({ unpaid: true, shop_id: b.shopId }).expect(403);
+    });
+  }
 });

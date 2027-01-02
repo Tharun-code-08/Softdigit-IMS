@@ -140,7 +140,7 @@ describe('Counted numbers that arrive later (e2e)', () => {
     const other = ok<{ id: string }>(
       await owner.api.post('/api/v1/shops').send({ shopNumber: `C${randomUUID().slice(0, 8)}`, shopName: 'Second', address: 'B Street', contactPerson: 'Lead', mobile: '+919000000009', email: `cl-${randomUUID().slice(0, 8)}@e2e.local` }),
     );
-    const place = ok<{ id: string }>(await owner.api.post('/api/v1/storage-locations').send({ shopId: other.id, code: 'MAIN', name: 'Main Store' })).id;
+    const place = ok<{ id: string }>(await owner.api.post('/api/v1/storage-locations').send({ shopId: other.id, code: 'SHELF', name: 'Shelf' })).id;
     const [rice, dal, salt] = [await product(), await product(), await product()];
     await asSystem(() => prisma.productPlant.create({ data: { productId: salt, shopId: other.id, isActive: true } }));
     const receive = async (who: Person, productId: string, { isPosted = true, shopId = ctx.shopId, storageLocationId = ctx.storageLocationId } = {}) => {

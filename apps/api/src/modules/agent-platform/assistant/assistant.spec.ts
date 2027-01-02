@@ -525,7 +525,7 @@ describe('AssistantController: how many pages a paper may have', () => {
     const errors = async (body: unknown) => (await validate(plainToInstance(AssistantFileDto, body))).map((e) => e.property);
     expect(await errors({ clientKey: key, page: '/invoices' })).toEqual([]);
     expect(await errors({ clientKey: key, page: 'x'.repeat(201) })).toEqual(['page']);
-    const { fields, files, parts } = assistantPhotosMulterOptions.limits!;
+    const { fields, files, parts } = assistantPhotosMulterOptions.limits as { fields?: number; files?: number; parts?: number };
     expect(fields).toBeGreaterThan(Object.keys({ clientKey: 1, chatId: 1, message: 1, page: 1, background: 1 }).length);
     expect(parts).toBeGreaterThanOrEqual(files! + fields!);
   });

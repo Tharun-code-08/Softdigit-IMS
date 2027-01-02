@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AgentTaskStatus, ChannelLinkStatus, ChatChannel, ConversationStatus } from '@prisma/client';
+import { AgentTaskStatus, ChannelLinkStatus, ChatChannel, ConversationStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { assertStepUp } from '@/common/auth/step-up';
@@ -93,13 +93,20 @@ export class InAppDraftsService {
     if (!companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     // The link's "phone number" is a private key for this user and company (links are unique per channel + number).
     const key = `app:${user.id}:${companyId}`;
-    const link = await this.prisma.userChannelLink.upsert({
-      where: { channel_phoneNumber: { channel: ChatChannel.IN_APP, phoneNumber: key } },
-      create: { userId: user.id, companyId, channel: ChatChannel.IN_APP, phoneNumber: key, status: ChannelLinkStatus.ACTIVE, verifiedAt: new Date() },
-      update: {},
-      select: { id: true },
-    });
-    return link.id;
+    const where = { channel_phoneNumber: { channel: ChatChannel.IN_APP, phoneNumber: key } };
+    const existing = await this.prisma.userChannelLink.findUnique({ where, select: { id: true } });
+    if (existing) return existing.id;
+    try {
+      const made = await this.prisma.userChannelLink.create({
+        data: { userId: user.id, companyId, channel: ChatChannel.IN_APP, phoneNumber: key, status: ChannelLinkStatus.ACTIVE, verifiedAt: new Date() },
+        select: { id: true },
+      });
+      return made.id;
+    } catch (error) {
+      // Two first messages at the same moment: the other one has made it.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      return (await this.prisma.userChannelLink.findUniqueOrThrow({ where, select: { id: true } })).id;
+    }
   }
 
   /**
